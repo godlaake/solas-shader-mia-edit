@@ -159,8 +159,11 @@ vec3 ToWorldVoxy(vec3 viewPos) {
 #include "/lib/atmosphere/skyEffects.glsl"
 #include "/lib/atmosphere/fog.glsl"
 
-#if defined PBR || defined GENERATED_SPECULAR
+#if defined SS_SHADOWS || defined PBR || defined GENERATED_SPECULAR
 #include "/lib/util/encode.glsl"
+#endif
+
+#if defined PBR || defined GENERATED_SPECULAR
 #include "/lib/pbr/raytracer.glsl"
 #include "/lib/pbr/simpleReflection.glsl"
 #endif
@@ -320,7 +323,7 @@ void main() {
 		if (z0 < 1.0) {
 			#ifdef SS_SHADOWS
 				if (shadowVisibility < 1.0) {
-					vec3 screenSpaceShadow = computeScreenSpaceShadows(viewPos.xyz, lightVec, depthtex0, gbufferProjection, gbufferProjectionInverse, blueNoiseDither, voxyTransparentColor.a);
+					vec3 screenSpaceShadow = computeScreenSpaceShadows(viewPos.xyz, lightVec, depthtex0, gbufferProjection, gbufferProjectionInverse, blueNoiseDither, voxyTransparentColor.a, 0.5 * shadowFade);
 					color.rgb *= mix(screenSpaceShadow, vec3(1.0), shadowVisibility);
 				}
 			#endif
@@ -338,9 +341,19 @@ void main() {
 
 			if (vxZ0 < 1.0) {
 				#ifdef SS_SHADOWS
-					if (shadowVisibility < 1.0) {
-						vec3 screenSpaceShadow = computeScreenSpaceShadows(vxViewPos.xyz, lightVec, vxDepthTexOpaque, vxProj, vxProjInv, blueNoiseDither, voxyTransparentColor.a);
-						color.rgb *= mix(screenSpaceShadow, vec3(1.0), shadowVisibility);
+					vec3 vxWorldPos = ToWorldVoxy(vxViewPos.xyz);
+					float vxShadowVisibility = maxOf(abs(vxWorldPos) / (vec3(min(shadowDistance, far))));
+					vxShadowVisibility = clamp(vxShadowVisibility, 0.0, 1.0);
+					vxShadowVisibility = 1.0 - pow6(vxShadowVisibility);
+
+					if (vxShadowVisibility < 1.0) {
+						vec4 vxData = texture2D(colortex3, texCoord);
+						vec3 vxNormal = decodeNormal(vxData.rg);
+						float vxNoL = clamp(dot(vxNormal, lightVec), 0.0, 1.0);
+						float vxShadowStrength = clamp(vxNoL * 1.5, 0.0, 1.0) * clamp(vxData.b, 0.0, 1.0);
+
+						vec3 screenSpaceShadow = computeScreenSpaceShadows(vxViewPos.xyz, lightVec, vxDepthTexOpaque, vxProj, vxProjInv, blueNoiseDither, voxyTransparentColor.a, vxShadowStrength);
+						color.rgb *= mix(screenSpaceShadow, vec3(1.0), vxShadowVisibility);
 					}
 				#endif
 

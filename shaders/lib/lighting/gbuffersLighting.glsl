@@ -296,6 +296,9 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     #if defined OVERWORLD
             aoMixer *= 1.0 - float(length(shadow) > 0.0) * 0.5;
     #endif
+    #ifdef VOXY
+            aoMixer *= 1.0 - smoothstep(far * 0.55, far * 0.90, length(worldPos));
+    #endif
 
     albedo.rgb = fmix(albedo.rgb, albedo.rgb * pow(vanillaAo, 1.0 + lightmap.y), aoMixer);
     #endif
