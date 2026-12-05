@@ -116,7 +116,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 		//Water Light Absorption & Scattering
 		vec4 waterFog = vec4(0.0);
 
-		float oDepth = texture(vxDepthTexTrans, screenPos.xy).r;
+		float oDepth = texture(vxDepthTexOpaque, screenPos.xy).r;
 		vec3 oScreenPos = vec3(gl_FragCoord.xy / vec2(viewWidth, viewHeight), oDepth);
 		vec3 oViewPos = ToNDC(oScreenPos);
 

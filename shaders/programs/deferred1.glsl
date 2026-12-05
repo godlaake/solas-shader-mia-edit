@@ -298,15 +298,15 @@ void main() {
 	vec4 voxyTransparentColor = vec4(0.0);
 
 	#if defined VOXY && defined OVERWORLD
-		voxyTransparentColor = texture2D(colortex7, texCoord);
-
 		float vxZ1 = texture2D(vxDepthTexTrans, texCoord).r;
 		vec4 vxScreenPos1 = vec4(texCoord, vxZ1, 1.0);
 		vec4 vxViewPos1 = vxProjInv * (vxScreenPos1 * 2.0 - 1.0);
 		vxViewPos1 /= vxViewPos1.w;
 
-		voxyTransparentColor.a *= step(-vxViewPos1.z, -viewPos.z);
-		color.rgb = mix(color.rgb, voxyTransparentColor.rgb, clamp(voxyTransparentColor.a, 0.0, 1.0));
+		if (vxZ1 < 1.0 && (z0 >= 1.0 || -vxViewPos1.z < -viewPos.z)) {
+			voxyTransparentColor = texture2D(colortex7, texCoord);
+			color.rgb = mix(color.rgb, voxyTransparentColor.rgb, clamp(voxyTransparentColor.a, 0.0, 1.0));
+		}
 	#endif
 
 	//Apply fog before the clouds in Overworld
@@ -349,7 +349,16 @@ void main() {
 				#endif
 			}
 
-			Fog(color, vxViewPos.xyz, atmosphereColor, vxZ0);
+			float vxFogZ = vxZ0;
+			vec3 vxFogViewPos = vxViewPos.xyz;
+			#ifdef OVERWORLD
+			if (vxZ1 < vxZ0) {
+				vxFogZ = vxZ1;
+				vxFogViewPos = vxViewPos1.xyz;
+			}
+			#endif
+
+			Fog(color, vxFogViewPos, atmosphereColor, vxFogZ);
 		}
 	#else
 		if (z0 < 1.0) {
