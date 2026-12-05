@@ -19,10 +19,6 @@ void getBloom(inout vec3 color, vec2 bloomCoord, in float z1) {
     #if defined OVERWORLD
     float bloomStrength = BLOOM_STRENGTH_OVERWORLD * (1.0 + float(z1 == 1.0) * moonVisibility);
 		  bloomStrength += float(isEyeInWater == 1);
-    #elif defined NETHER
-    float bloomStrength = BLOOM_STRENGTH_NETHER;
-    #elif defined END
-    float bloomStrength = BLOOM_STRENGTH_END;
     #endif
 
 	#if BLOOM_CONTRAST == 0

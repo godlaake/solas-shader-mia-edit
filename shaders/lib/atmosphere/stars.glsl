@@ -13,12 +13,6 @@ void drawStars(inout vec3 color, in vec3 worldPos, in float VoU, in float VoL, i
 	if (visibility > 0.05) {
 		vec2 planeCoord = worldPos.xz / (length(worldPos.y) + length(worldPos.xyz));
                 planeCoord *= 0.8 / size;
-                #ifdef END_BLACK_HOLE
-                float baseRing = pow10(pow32(VoL));
-
-                planeCoord *= clamp(1.0 - baseRing * 4.0, 0.0, 1.0);
-                planeCoord += baseRing;
-                #endif
                 planeCoord += cameraPosition.xz * 0.00001;
                 planeCoord += frameTimeCounter * 0.001;
 
@@ -36,14 +30,6 @@ void drawStars(inout vec3 color, in vec3 worldPos, in float VoU, in float VoL, i
 
 		#ifdef OVERWORLD
 		color += (stars + pow2(max(starNoise - 0.95, 0.0)) * 2048.0) * mix(lightNight, vec3(0.25), 0.35 + 0.25 * spaceFactor) * visibility * STAR_BRIGHTNESS;
-		#else
-		#ifdef END_BLACK_HOLE
-		float hole = pow(pow32(VoL), END_BLACK_HOLE_SIZE);
-
-		stars *= 1.0 - hole * hole;
-		#endif
-
-		color = fmix(color, color * (4.0 + pow4(stars)) * visibility * STAR_BRIGHTNESS, min(1.0, stars));
 		#endif
 	}
 }

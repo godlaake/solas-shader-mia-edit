@@ -67,13 +67,7 @@ void computeVolumetricAurora(inout vec3 aurora, float z, float dither, in float 
 
 	float lViewPos = length(viewPos);
 
-	#if defined DISTANT_HORIZONS
-		float dhZ = texture2D(dhDepthTex0, texCoord).r;
-		vec4 dhScreenPos = vec4(texCoord, dhZ, 1.0);
-		vec4 dhViewPos = dhProjectionInverse * (dhScreenPos * 2.0 - 1.0);
-		dhViewPos /= dhViewPos.w;
-		float lDhViewPos = length(dhViewPos.xyz);
-	#elif defined VOXY
+	#if defined VOXY
 		float vxZ = texture2D(vxDepthTexOpaque, texCoord).r;
 		vec4 vxScreenPos = vec4(texCoord, vxZ, 1.0);
 		vec4 vxViewPos = vxProjInv * (vxScreenPos * 2.0 - 1.0);
@@ -154,9 +148,7 @@ void computeVolumetricAurora(inout vec3 aurora, float z, float dither, in float 
 
 		if (z < 1.0) sceneAuroraDepth = lViewPos * auroraAltitudeMult;
 
-		#if defined DISTANT_HORIZONS
-			if (dhZ < 1.0) sceneAuroraDepth = min(sceneAuroraDepth, lDhViewPos * auroraAltitudeMult);
-		#elif defined VOXY
+		#if defined VOXY
 			if (vxZ < 1.0) sceneAuroraDepth = min(sceneAuroraDepth, lVxViewPos * auroraAltitudeMult);
 		#endif
 

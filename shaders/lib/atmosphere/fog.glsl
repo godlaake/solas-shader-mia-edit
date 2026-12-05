@@ -37,10 +37,6 @@ void getNormalFog(inout vec3 color, in vec3 atmosphereColor, in vec3 viewPos, in
             farPlane = max(farPlane, vxRenderDistance * 16.0);
     #endif
 
-    #ifdef DISTANT_HORIZONS
-            farPlane = max(farPlane, float(dhRenderDistance));
-    #endif
-
 	//Overworld Fog
 	#ifdef OVERWORLD
 	vec3 fogPos = worldPos + cameraPosition;
@@ -54,12 +50,12 @@ void getNormalFog(inout vec3 color, in vec3 atmosphereColor, in vec3 viewPos, in
 		  density += isLushCaves * 0.3 + (isDesert * 0.10 + isSwamp * 0.15 + isJungle * 0.25) + wetness * 0.25;
           density *= fmix(0.25 + noise * 0.5, 0.15 + altitude * 0.25, altitude) * 0.75;
     float distanceFactor = 25.0 * (0.5 + timeBrightness) + FOG_DISTANCE * (0.75 + caveFactor * 0.25) - wetness * 25.0;
-    #if defined VOXY || defined DISTANT_HORIZONS
+    #if defined VOXY
           distanceFactor += 25.0;
     #endif
 	float distanceMult = max(256.0 / farPlane, 2.0) * (100.0 / (distanceFactor * (1.0 - altitude * 0.75)));
 
-    #if defined VOXY || defined DISTANT_HORIZONS
+    #if defined VOXY
             density *= 2.0;
     #endif
 
@@ -96,7 +92,7 @@ void getNormalFog(inout vec3 color, in vec3 atmosphereColor, in vec3 viewPos, in
 		#endif
 
         float distancePow = 4.0;
-        #if defined DISTANT_HORIZONS || defined VOXY
+        #if defined VOXY
                 distancePow -= 3.0;
         #endif
 
@@ -113,44 +109,8 @@ void getNormalFog(inout vec3 color, in vec3 atmosphereColor, in vec3 viewPos, in
 	#endif
 	#endif
 
-	//Nether Fog
-	#ifdef NETHER
-	float fog = lViewPos * 0.005;
-	#ifdef DISTANT_FADE
-	      fog += 6.0 * pow4(lWorldPos / farPlane);
-	#endif
-	      fog = 1.0 - exp(-fog);
-
-	vec3 fogCol = netherColSqrt.rgb * 0.25;
-	#endif
-
-	//End fog
-	#ifdef END
-    vec3 wpos = ToWorld(viewPos);
-    vec3 nWorldPos = normalize(wpos);
-    nWorldPos.y += nWorldPos.x * END_ANGLE;
-
-    #ifdef END_67
-    if (frameCounter < 500) {
-        nWorldPos.y += nWorldPos.x * 0.5 * sin(frameTimeCounter * 8);
-    }
-    #endif
-
-	#ifdef END_TIME_TILT
-		nWorldPos.y += nWorldPos.x * min(0.025 * frameTimeCounter, 1.0);
-	#endif
-
-	float density = pow4(1.0 - abs(nWorldPos.y));
-		    density *= 1.0 - clamp((cameraPosition.y - 100.0) * 0.01, 0.0, 1.0);
-
-	float fog = 1.0 - exp(-0.0001 * length(wpos));
-		    fog = clamp(fog * density * 0.1, 0.0, 1.0);
-
-	vec3 fogCol = vec3(1.0, 1.0, 0.75) * endLightColSqrt;
-	#endif
-
     //Mixing Colors depending on depth
-	#if !defined NETHER && !defined END && defined DEFERRED && !defined DISTANT_HORIZONS
+	#if defined DEFERRED
     float zMixer = float(z0 < 1.0);
 
 	#if MC_VERSION >= 12104 && defined OVERWORLD

@@ -10,11 +10,6 @@ const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(
 float fractTimeAngle = fract(timeAngle - 0.25);
 float ang = (fractTimeAngle + (cos(fractTimeAngle * 3.14159265358979) * -0.5 + 0.5 - fractTimeAngle) / 3.0) * 6.28318530717959;
 vec3 sunVec = normalize((vxModelView * vec4(vec3(-sin(ang), cos(ang) * sunRotationData) * 2000.0, 1.0)).xyz);
-#elif defined END
-const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(sunPathRotation * 0.01745329251994));
-vec3 sunVec = normalize((vxModelView * vec4(1.0, sunRotationData * 2000.0, 1.0)).xyz);
-#else
-vec3 sunVec = vec3(0.0);
 #endif
 
 vec3 upVec = normalize(vxModelView[1].xyz);
@@ -98,10 +93,6 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	float NoU = clamp(dot(newNormal, upVec), -1.0, 1.0);
     #if defined OVERWORLD
 	float NoL = clamp(dot(newNormal, lightVec), 0.0, 1.0);
-    #elif defined END
-    float NoL = clamp(dot(newNormal, sunVec), 0.0, 1.0);
-    #else
-    float NoL = 0.0;
     #endif
 	float NoE = clamp(dot(newNormal, eastVec), -1.0, 1.0);
     
@@ -116,13 +107,11 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
     //Subsurface scattering
     #if defined OVERWORLD
     float VoL = clamp(dot(normalize(viewPos), lightVec), 0.0, 1.0);
-    #elif defined END
-    float VoL = clamp(dot(normalize(viewPos), sunVec), 0.0, 1.0);
     #endif
 
     float sss = 0.0;
 
-    #if defined OVERWORLD || defined END
+    #if defined OVERWORLD
     if (subsurface > 0.0) {
         sss = pow6(VoL);
 

@@ -28,10 +28,6 @@ void getReflection(inout vec4 albedo, in vec3 viewPos, in vec3 newNormal, in flo
 
 	#ifdef OVERWORLD
 	vec3 falloff = albedo.rgb;
-	#elif defined NETHER
-	vec3 falloff = netherColSqrt.rgb * 0.25;
-	#elif defined END
-	vec3 falloff = endAmbientColSqrt * 0.25;
 	#endif
 
 	if (reflection.a < 1.0 && isEyeInWater == 0) {

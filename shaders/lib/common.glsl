@@ -10,7 +10,6 @@ const float shadowMapBias = 1.0 - 25.6 / shadowDistance;
 //#define SHADOW_ENTITIES
 #define REALTIME_SHADOWS
 #define SUN_ANGLE_OVERWORLD -40 //[-180 -170 -160 -150 -140 -130 -120 -110 -100 -90 -80 -70 -60 -50 -40 -30 -20 -10 0 10 20 30 40 50 60 70 80 90 100 110 120 130 140 150 160 170 180]
-#define SUN_ANGLE_END -70 //[-180 -170 -160 -150 -140 -130 -120 -110 -100 -90 -80 -70 -60 -50 -40 -30 -20 -10 0 10 20 30 40 50 60 70 80 90 100 110 120 130 140 150 160 170 180]
 
 #if defined OVERWORLD
 #if SUN_ANGLE_OVERWORLD == -180
@@ -86,82 +85,6 @@ const float sunPathRotation = 160.0;
 #elif SUN_ANGLE_OVERWORLD == 170
 const float sunPathRotation = 170.0;
 #elif SUN_ANGLE_OVERWORLD == 180
-const float sunPathRotation = 180.0;
-#endif
-#else
-#if SUN_ANGLE_END == -180
-const float sunPathRotation = -180.0;
-#elif SUN_ANGLE_END == -170
-const float sunPathRotation = -170.0;
-#elif SUN_ANGLE_END == -160
-const float sunPathRotation = -160.0;
-#elif SUN_ANGLE_END == -150
-const float sunPathRotation = -150.0;
-#elif SUN_ANGLE_END == -140
-const float sunPathRotation = -140.0;
-#elif SUN_ANGLE_END == -130
-const float sunPathRotation = -130.0;
-#elif SUN_ANGLE_END == -120
-const float sunPathRotation = -120.0;
-#elif SUN_ANGLE_END == -110
-const float sunPathRotation = -110.0;
-#elif SUN_ANGLE_END == -100
-const float sunPathRotation = -100.0;
-#elif SUN_ANGLE_END == -90
-const float sunPathRotation = -90.0;
-#elif SUN_ANGLE_END == -80
-const float sunPathRotation = -80.0;
-#elif SUN_ANGLE_END == -70
-const float sunPathRotation = -70.0;
-#elif SUN_ANGLE_END == -60
-const float sunPathRotation = -60.0;
-#elif SUN_ANGLE_END == -50
-const float sunPathRotation = -50.0;
-#elif SUN_ANGLE_END == -40
-const float sunPathRotation = -40.0;
-#elif SUN_ANGLE_END == -30
-const float sunPathRotation = -30.0;
-#elif SUN_ANGLE_END == -20
-const float sunPathRotation = -20.0;
-#elif SUN_ANGLE_END == -10
-const float sunPathRotation = -10.0;
-#elif SUN_ANGLE_END == 0
-const float sunPathRotation = 0.0;
-#elif SUN_ANGLE_END == 10
-const float sunPathRotation = 10.0;
-#elif SUN_ANGLE_END == 20
-const float sunPathRotation = 20.0;
-#elif SUN_ANGLE_END == 30
-const float sunPathRotation = 30.0;
-#elif SUN_ANGLE_END == 40
-const float sunPathRotation = 40.0;
-#elif SUN_ANGLE_END == 50
-const float sunPathRotation = 50.0;
-#elif SUN_ANGLE_END == 60
-const float sunPathRotation = 60.0;
-#elif SUN_ANGLE_END == 70
-const float sunPathRotation = 70.0;
-#elif SUN_ANGLE_END == 80
-const float sunPathRotation = 80.0;
-#elif SUN_ANGLE_END == 90
-const float sunPathRotation = 90.0;
-#elif SUN_ANGLE_END == 100
-const float sunPathRotation = 100.0;
-#elif SUN_ANGLE_END == 110
-const float sunPathRotation = 110.0;
-#elif SUN_ANGLE_END == 120
-const float sunPathRotation = 120.0;
-#elif SUN_ANGLE_END == 130
-const float sunPathRotation = 130.0;
-#elif SUN_ANGLE_END == 140
-const float sunPathRotation = 140.0;
-#elif SUN_ANGLE_END == 150
-const float sunPathRotation = 150.0;
-#elif SUN_ANGLE_END == 160
-const float sunPathRotation = 160.0;
-#elif SUN_ANGLE_END == 170
-const float sunPathRotation = 170.0;
-#elif SUN_ANGLE_END == 180
 const float sunPathRotation = 180.0;
 #endif
 #endif
@@ -295,10 +218,6 @@ const float sunPathRotation = 180.0;
 #define SHOOTING_STARS_LINE_THICKNESS 0.60 //[0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
 #define SHOOTING_STARS_TRAIL_LENGTH 0.60 //[0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85]
 
-// End Stars //
-#define END_STARS
-#define END_STAR_BRIGHTNESS 0.8 //[0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2.0]
-
 // Aurora //
 #define AURORA
 #define AURORA_BRIGHTNESS 0.50 //[0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
@@ -318,39 +237,9 @@ const float sunPathRotation = 180.0;
 #define RAINBOW
 #define RAINBOW_BRIGHTNESS 1.00 //[0.25 0.50 0.75 1.00 1.25 1.50 1.75 2.00 2.25 2.50 2.75 3.00 3.25 3.50 3.75 4.00]
 
-// End Nebula //
-#define END_NEBULA
-#define END_NEBULA_BRIGHTNESS 3.00 //[1.00 1.25 1.50 1.75 2.00 2.25 2.50 2.75 3.00 3.25 3.50 3.75 4.00]
-
-// End Black Hole //
-#define END_BLACK_HOLE
-#define END_BLACK_HOLE_SIZE 1.0 //[3.0 2.5 2.0 1.5 1.0 0.5 0.25]
-#define END_ANGLE 0.0 //[0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0] //god forbid you ever change this setting
-//#define END_TIME_TILT
-//#define END_67
-
-// End Cloudy Fog //
-#define END_DISK
-#define END_DISK_HEIGHT -60.0 //[-50.0 -40.0 -30.0 -20.0 -10.0 0.0 10.0 20.0 30.0 40.0]
-#define END_DISK_AMOUNT 9.0 //[10.0 9.5 9.0 8.5 8.0]
-#define END_DISK_THICKNESS 12.0 //[4.0 6.0 8.0 10.0 12.0 14.0 16.0 18.0 20.0]
-#define END_DISK_OPACITY 1.0 //[0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
-
-// Nether Smoke //
-#define NETHER_SMOKE
-#define NETHER_SMOKE_STRENGTH 0.8 //[0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
-#define NETHER_SMOKE_FREQUENCY 1.50 //[0.25 0.50 0.75 1.00 1.25 1.50 1.75 2.00 2.25 2.50 2.75 3.00 3.25 3.50 3.75 4.00]
-#define NETHER_SMOKE_SPEED 2.00 //[1.00 1.50 2.00 2.50 3.00 3.50 4.00 4.50 5.00 5.50 6.00 6.50 7.00 7.50 8.00]
-
-// End Flashes //
-#define END_FLASHES
-#define END_FLASH_BRIGHTNESS 1.25 //[0.25 0.50 0.75 1.00 1.25 1.50 1.75 2.00 2.25 2.50 2.75 3.00 3.25 3.50 3.75 4.00]
-
 // Bloom //
 #define BLOOM
 #define BLOOM_STRENGTH_OVERWORLD 1.00 //[0.25 0.50 0.75 1.00 1.25 1.50 1.75 2.00 2.25 2.50 2.75 3.00 3.25 3.50 3.75 4.00]
-#define BLOOM_STRENGTH_NETHER 0.75 //[0.25 0.50 0.75 1.00 1.25 1.50 1.75 2.00 2.25 2.50 2.75 3.00 3.25 3.50 3.75 4.00]
-#define BLOOM_STRENGTH_END 1.25 //[0.25 0.50 0.75 1.00 1.25 1.50 1.75 2.00 2.25 2.50 2.75 3.00 3.25 3.50 3.75 4.00]
 #define BLOOM_CONTRAST 1 //[-4 -3 -2 -1 0 1 2 3 4]
 #define BLOOM_TILE_SIZE 0.0 //[0.0 0.5 1.0 1.5 2.0]
 
@@ -822,24 +711,6 @@ vec3 pow8(vec3 x) {return x*x*x*x*x*x*x*x;}
 #undef SS_SHADOWS
 #endif
 
-#ifndef NETHER
-#undef NETHER_SMOKE
-#endif
-
-#ifndef END
-#undef END_STARS
-#undef END_NEBULA
-#undef END_DISK
-#undef END_FLASHES
-#undef END_BLACK_HOLE
-#endif
-
-#ifdef NETHER
-#undef VL
-#undef LENS_FLARE
-#undef SELF_SHADOW
-#endif
-
 #if !defined MC_OS_MAC && MC_VERSION >= 11902 && !((defined MC_GL_VENDOR_INTEL || defined MC_GL_RENDERER_INTEL) && defined MC_OS_WINDOWS)
 #define VX_SUPPORT
 #endif
@@ -861,10 +732,6 @@ vec3 pow8(vec3 x) {return x*x*x*x*x*x*x*x;}
 #undef EMISSIVE_ARMOR_TRIMS
 #endif
 
-#if defined DH_TERRAIN || defined DH_WATER
-#undef DYNAMIC_HANDLIGHT
-#endif
-
 #ifndef AURORA
 #undef AURORA_LIGHTING_INFLUENCE
 #endif
@@ -877,27 +744,8 @@ vec3 pow8(vec3 x) {return x*x*x*x*x*x*x*x;}
 #undef VC_SHADOWS
 #endif
 
-#ifdef DH_TERRAIN
-#undef VX_SUPPORT
-#undef PBR
-#undef GENERATED_NORMALS
-#undef GENERATED_EMISSION
-#undef GENERATED_SPECULAR
-#endif
-
-#if defined END && !defined END_BLACK_HOLE
-#undef LENS_FLARE
-#endif
-
 #ifndef STARS
 #undef SHOOTING_STARS
-#endif
-
-#if MC_VERSION < 12109
-#undef END_FLASHES
-#endif
-
-#ifdef END_FLASHES
 #endif
 
 #ifdef SHADOW_ENTITIES
@@ -1224,12 +1072,6 @@ vec3 pow8(vec3 x) {return x*x*x*x*x*x*x*x;}
 #ifdef BLOOM_CONTRAST
 #endif
 
-#ifdef BLOOM_STRENGTH_END
-#endif
-
-#ifdef BLOOM_STRENGTH_NETHER
-#endif
-
 #ifdef BLOOM_STRENGTH_OVERWORLD
 #endif
 
@@ -1303,36 +1145,6 @@ vec3 pow8(vec3 x) {return x*x*x*x*x*x*x*x;}
 #endif
 
 #ifdef DYNAMIC_HANDLIGHT_STRENGTH
-#endif
-
-#ifdef END_BLACK_HOLE
-#endif
-
-#ifdef END_BLACK_HOLE_SIZE
-#endif
-
-#ifdef END_DISK
-#endif
-
-#ifdef END_DISK_HEIGHT
-#endif
-
-#ifdef END_DISK_OPACITY
-#endif
-
-#ifdef END_DISK_THICKNESS
-#endif
-
-#ifdef END_FLASH_BRIGHTNESS
-#endif
-
-#ifdef END_NEBULA
-#endif
-
-#ifdef END_NEBULA_BRIGHTNESS
-#endif
-
-#ifdef END_STARS
 #endif
 
 #ifdef EP_B
@@ -1600,42 +1412,6 @@ vec3 pow8(vec3 x) {return x*x*x*x*x*x*x*x;}
 #endif
 
 #ifdef MOTION_BLUR_STRENGTH
-#endif
-
-#ifdef NEBULA_END_FIRST_B
-#endif
-
-#ifdef NEBULA_END_FIRST_G
-#endif
-
-#ifdef NEBULA_END_FIRST_I
-#endif
-
-#ifdef NEBULA_END_FIRST_R
-#endif
-
-#ifdef NEBULA_END_SECOND_B
-#endif
-
-#ifdef NEBULA_END_SECOND_G
-#endif
-
-#ifdef NEBULA_END_SECOND_I
-#endif
-
-#ifdef NEBULA_END_SECOND_R
-#endif
-
-#ifdef NETHER_SMOKE
-#endif
-
-#ifdef NETHER_SMOKE_FREQUENCY
-#endif
-
-#ifdef NETHER_SMOKE_SPEED
-#endif
-
-#ifdef NETHER_SMOKE_STRENGTH
 #endif
 
 #ifdef NP_B

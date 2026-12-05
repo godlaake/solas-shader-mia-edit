@@ -10,11 +10,6 @@ const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(
 float fractTimeAngle = fract(timeAngle - 0.25);
 float ang = (fractTimeAngle + (cos(fractTimeAngle * 3.14159265358979) * -0.5 + 0.5 - fractTimeAngle) / 3.0) * 6.28318530717959;
 vec3 sunVec = normalize((vxModelView * vec4(vec3(-sin(ang), cos(ang) * sunRotationData) * 2000.0, 1.0)).xyz);
-#elif defined END
-const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(sunPathRotation * 0.01745329251994));
-vec3 sunVec = normalize((vxModelView * vec4(1.0, sunRotationData * 2000.0, 1.0)).xyz);
-#else
-vec3 sunVec = vec3(0.0);
 #endif
 
 vec3 upVec = normalize(vxModelView[1].xyz);
@@ -102,10 +97,6 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	float NoU = clamp(dot(newNormal, upVec), -1.0, 1.0);
     #if defined OVERWORLD
 	float NoL = clamp(dot(newNormal, lightVec), 0.0, 1.0);
-    #elif defined END
-    float NoL = clamp(dot(newNormal, sunVec), 0.0, 1.0);
-    #else
-    float NoL = 0.0;
     #endif
 	float NoE = clamp(dot(newNormal, eastVec), -1.0, 1.0);
 
@@ -176,7 +167,7 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	#endif
 
 	//Specular Highlights
-	#if !defined DISTANT_HORIZONS && !defined NETHER && defined SPECULAR_HIGHLIGHTS
+	#if defined SPECULAR_HIGHLIGHTS
 	if (emission < 0.1 && portal < 0.1) {
 		float vanillaDiffuse = (0.25 * NoU + 0.75) + (0.667 - abs(NoE)) * (1.0 - abs(NoU)) * 0.15;
 			    vanillaDiffuse *= vanillaDiffuse;
@@ -188,9 +179,6 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 		#ifdef OVERWORLD
 		vec3 specularHighlight = getSpecularHighlight(newNormal, viewPos, smoothnessF, 0.0,
             albedo.rgb, waterF0, lightColSqrt, shadow * vanillaDiffuse, voxyColor.a);
-		#else
-		vec3 specularHighlight = getSpecularHighlight(newNormal, viewPos, smoothnessF, 0.0,
-            albedo.rgb, waterF0, endLightCol * 0.5, shadow * vanillaDiffuse, voxyColor.a);
 		#endif
 
 		albedo.rgb += specularHighlight * 0.5;

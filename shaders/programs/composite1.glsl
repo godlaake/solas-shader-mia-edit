@@ -11,7 +11,7 @@ in vec2 texCoord;
 // Uniforms //
 uniform sampler2D colortex0;
 
-#if defined VL || defined LPV_FOG || defined NETHER_SMOKE
+#if defined VL || defined LPV_FOG
 uniform int frameCounter;
 uniform int isEyeInWater;
 
@@ -22,9 +22,6 @@ uniform int worldDay;
 uniform float shadowFade;
 uniform float far, near;
 uniform float viewWidth, viewHeight;
-#ifdef DISTANT_HORIZONS
-uniform float dhFarPlane, dhNearPlane;
-#endif
 uniform float frameTimeCounter;
 uniform float timeAngle, timeBrightness;
 uniform float wetness;
@@ -41,10 +38,6 @@ uniform ivec2 eyeBrightnessSmooth;
 
 uniform vec3 skyColor, cameraPosition;
 
-#ifdef NETHER
-uniform vec3 fogColor;
-#endif
-
 uniform sampler2D colortex1;
 uniform sampler2D colortex3;
 
@@ -57,17 +50,12 @@ uniform sampler2D shadowcolor0;
 uniform sampler2D shadowtex0, shadowtex1;
 uniform sampler2D depthtex0, depthtex1;
 
-#ifdef DISTANT_HORIZONS
-uniform sampler2D dhDepthTex0, dhDepthTex1;
-
-uniform mat4 dhProjectionInverse;
-#endif
-
 #ifdef VOXY
 uniform sampler2D vxDepthTexOpaque, vxDepthTexTrans;
 
 uniform mat4 vxProjInv;
 #endif
+
 uniform mat4 gbufferProjection;
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferModelView;
@@ -83,11 +71,6 @@ const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(
 float fractTimeAngle = fract(timeAngle - 0.25);
 float ang = (fractTimeAngle + (cos(fractTimeAngle * 3.14159265358979) * -0.5 + 0.5 - fractTimeAngle) / 3.0) * 6.28318530717959;
 vec3 sunVec = normalize((gbufferModelView * vec4(vec3(-sin(ang), cos(ang) * sunRotationData) * 2000.0, 1.0)).xyz);
-#elif defined END
-const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(sunPathRotation * 0.01745329251994));
-vec3 sunVec = normalize((gbufferModelView * vec4(1.0, sunRotationData * 2000.0, 1.0)).xyz);
-#else
-vec3 sunVec = vec3(0.0);
 #endif
 
 vec3 upVec = normalize(gbufferModelView[1].xyz);
@@ -100,7 +83,7 @@ vec3 lightVec = sunVec * ((timeAngle < 0.5325 || timeAngle > 0.9675) ? 1.0 : -1.
 #endif
 
 // Includes //
-#if defined VL || defined LPV_FOG || defined NETHER_SMOKE
+#if defined VL || defined LPV_FOG
 #include "/lib/util/transformMacros.glsl"
 #include "/lib/util/ToView.glsl"
 #include "/lib/util/ToWorld.glsl"
@@ -124,7 +107,7 @@ vec3 lightVec = sunVec * ((timeAngle < 0.5325 || timeAngle > 0.9675) ? 1.0 : -1.
 void main() {
 	vec3 color = texture2D(colortex0, texCoord).rgb;
 
-	#if defined VL || defined LPV_FOG || defined NETHER_SMOKE
+	#if defined VL || defined LPV_FOG
 	vec3 volumetrics = vec3(0.0);
 
 	float blueNoiseDither = texture2D(noisetex, gl_FragCoord.xy / 512.0).b;

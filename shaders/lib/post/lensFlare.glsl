@@ -207,10 +207,6 @@ void LensFlare(inout vec3 color, vec2 lightPos, float truePos, float multiplier)
 
 		lensFlare = LensTint(lensFlare, truePos);
 
-		#ifdef END
-		lensFlare *= vec3(1.0, 0.9, 0.7) * 2.0;
-		#endif
-
 		color = mix(color, vec3(1.0), lensFlare * multiplier * multiplier);
 	}
 }

@@ -17,7 +17,7 @@ in float viewDistance;
 flat in int mat;
 
 // Uniforms //
-uniform int dhRenderDistance, vxRenderDistance;
+uniform int vxRenderDistance;
 uniform int isEyeInWater;
 uniform int frameCounter;
 uniform int moonPhase;
@@ -25,9 +25,6 @@ uniform int worldDay;
 
 uniform float frameTimeCounter;
 uniform float far, near;
-#ifdef DISTANT_HORIZONS
-uniform float dhFarPlane;
-#endif
 uniform float viewWidth, viewHeight;
 uniform float blindFactor, nightVision;
 #if MC_VERSION >= 11900
@@ -66,12 +63,6 @@ uniform sampler2D vxDepthTexOpaque;
 uniform mat4 vxProjInv;
 #endif
 
-#ifdef DISTANT_HORIZONS
-uniform sampler2D dhDepthTex1;
-
-uniform mat4 dhProjectionInverse;
-#endif
-
 uniform mat4 gbufferProjection;
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferModelView;
@@ -85,11 +76,6 @@ const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(
 float fractTimeAngle = fract(timeAngle - 0.25);
 float ang = (fractTimeAngle + (cos(fractTimeAngle * 3.14159265358979) * -0.5 + 0.5 - fractTimeAngle) / 3.0) * 6.28318530717959;
 vec3 sunVec = normalize((gbufferModelView * vec4(vec3(-sin(ang), cos(ang) * sunRotationData) * 2000.0, 1.0)).xyz);
-#elif defined END
-const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(sunPathRotation * 0.01745329251994));
-vec3 sunVec = normalize((gbufferModelView * vec4(1.0, sunRotationData * 2000.0, 1.0)).xyz);
-#else
-vec3 sunVec = vec3(0.0);
 #endif
 
 vec3 upVec = normalize(gbufferModelView[1].xyz);
@@ -209,12 +195,9 @@ void main() {
 
 	#ifdef VOLUMETRIC_CLOUDS
 	if (water > 0.5) {
-		#ifndef DISTANT_HORIZONS
 		float farPlane = far + vxRenderDistance;
 		float cloudDepth = texture2D(gaux2, screenPos.xy).r * (farPlane * 2.0);
-		#else
-		float cloudDepth = texture2D(gaux2, screenPos.xy).r * dhFarPlane;
-		#endif
+
 		cloudBlendOpacity = step(length(viewPos), cloudDepth);
 
 		if (cloudBlendOpacity == 0) {
@@ -241,10 +224,6 @@ void main() {
 	float NoU = clamp(dot(newNormal, upVec), -1.0, 1.0);
     #if defined OVERWORLD
 	float NoL = clamp(dot(newNormal, lightVec), 0.0, 1.0);
-    #elif defined END
-    float NoL = clamp(dot(newNormal, sunVec), 0.0, 1.0);
-    #else
-    float NoL = 0.0;
     #endif
 	float NoE = clamp(dot(newNormal, eastVec), -1.0, 1.0);
 
@@ -255,10 +234,6 @@ void main() {
     float atmosphereHardMixFactor = 0.0;
     vec3 atmosphereColor = getAtmosphere(viewPos.xyz, worldPos.xyz, atmosphereHardMixFactor);
 		    atmosphereColor *= 1.0 + Bayer8(gl_FragCoord.xy) / 64.0;
-	#elif defined NETHER
-	vec3 atmosphereColor = netherColSqrt.rgb * 0.25;
-	#elif defined END
-	vec3 atmosphereColor = endAmbientColSqrt * 0.175;
 	#endif
 
 	//Reflections
@@ -278,7 +253,7 @@ void main() {
 	#endif
 
 	//Specular Highlights
-	#if !defined DISTANT_HORIZONS && !defined NETHER && defined SPECULAR_HIGHLIGHTS
+	#if defined SPECULAR_HIGHLIGHTS
 	if (emission < 0.1 && portal < 0.1) {
 		float vanillaDiffuse = (0.25 * NoU + 0.75) + (0.667 - abs(NoE)) * (1.0 - abs(NoU)) * 0.15;
 			    vanillaDiffuse *= vanillaDiffuse;
@@ -290,9 +265,6 @@ void main() {
 		#ifdef OVERWORLD
 		vec3 specularHighlight = getSpecularHighlight(newNormal, viewPos, smoothnessF, 0.0,
             albedo.rgb, waterF0, lightColSqrt * (0.45 + timeBrightness * 1.65), shadow * vanillaDiffuse, color.a);
-		#else
-		vec3 specularHighlight = getSpecularHighlight(newNormal, viewPos, smoothnessF, 0.0,
-            albedo.rgb, waterF0, endLightCol * 0.35, shadow * vanillaDiffuse, color.a);
 		#endif
 
 		specularHighlight = clamp(specularHighlight, vec3(0.0), vec3(1.0));

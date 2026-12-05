@@ -53,12 +53,8 @@ void computeShadow(inout vec3 shadow, vec3 shadowPos, float offset, float subsur
 vec3 getFakeShadow(float skyLight) {
 	float fakeShadow = 1.0;
 
-	#if defined OVERWORLD || defined END
+	#if defined OVERWORLD
 	skyLight = pow32(skyLight * skyLight);
-
-    #ifdef END
-    skyLight = 1.0;
-    #endif
     
     #ifdef OVERWORLD
     skyLight *= float(isEyeInWater == 0);

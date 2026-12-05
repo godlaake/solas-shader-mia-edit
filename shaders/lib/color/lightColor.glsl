@@ -32,6 +32,4 @@ vec3 caveBiomeColor = vec3(0.125, 0.145, 0.035) * isLushCaves + vec3(0.025, 0.09
 //This variable toggles per-biome weather when a player enters a specific biome
 float isSpecificBiome = isDesert + isCherryGrove + isSwamp + isMushroom + isJungle;
 float isCaveBiome = isLushCaves + isDeepDark;
-#elif defined NETHER
-vec3 netherColSqrt = pow(normalize(fogColor + 0.00000001), vec3(0.125));
 #endif

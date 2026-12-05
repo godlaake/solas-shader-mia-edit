@@ -1,20 +1,3 @@
-#ifdef NETHER_SMOKE
-float getNetherFogSample(vec3 fogPos) {
-    float t = frameTimeCounter;
-
-    fogPos.y -= t * 2.0;
-    fogPos.x += cos(fogPos.y * 0.09 + fogPos.z * 0.007 + t * 0.13) * 6.0;
-    fogPos.z += sin(fogPos.y * 0.11 + fogPos.x * 0.007 + t * 0.09) * 6.0;
-
-    float yIdx = fogPos.y * 0.075;
-    float n0 = texture2D(noisetex, fogPos.xz * 0.0045 + floor(yIdx) * 0.137).r;
-    float n1 = texture2D(noisetex, fogPos.xz * 0.0045 + (floor(yIdx) + 1.0) * 0.137).r;
-    float smoke = fmix(n0, n1, smoothstep(0.0, 1.0, fract(yIdx)));
-            smoke = max(smoke - 0.475, 0.0);
-    return smoke * smoke * 10.0;
-}
-#endif
-
 bool isRayMarcherHit(float currentDist, float maxDist, float linearZ0, float linearZ1, vec3 translucent) {
 	bool isMaxReached = currentDist >= maxDist;
 	bool opaqueReached = currentDist > linearZ1;
@@ -82,15 +65,7 @@ void computeVolumetricLight(inout vec3 vl, in vec3 translucent, in float dither)
 	float linearZ0 = getLinearDepth(z0, gbufferProjectionInverse);
 	float linearZ1 = getLinearDepth(z1, gbufferProjectionInverse);
 
-    #if defined DISTANT_HORIZONS
-	float DHz0 = texture2D(dhDepthTex0, texCoord).r;
-	float DHz1 = texture2D(dhDepthTex1, texCoord).r;
-	float DHlinearZ0 = getLinearDepth(DHz0, dhProjectionInverse);
-	float DHlinearZ1 = getLinearDepth(DHz1, dhProjectionInverse);
-
-    linearZ0 = min(linearZ0, DHlinearZ0);
-    linearZ1 = min(linearZ1, DHlinearZ1);
-    #elif defined VOXY
+    #if defined VOXY
     float VXz0 = texture(vxDepthTexOpaque, texCoord).r;
     float VXz1 = texture(vxDepthTexTrans, texCoord).r;
     float VXlinearZ0 = getLinearDepth(VXz0, vxProjInv);
@@ -109,14 +84,12 @@ void computeVolumetricLight(inout vec3 vl, in vec3 translucent, in float dither)
 
     float lViewPos = length(viewPos);
 
-    #ifndef NETHER_SMOKE
     #ifdef VC_SHADOWS
 	vec3 worldLightVec = mat3(gbufferModelViewInverse) * lightVec;
     #endif
 
     float VoL = dot(nViewPos, lightVec);
     float VoU = dot(nViewPos, upVec);
-    #endif
 
     //Volumetric Lighting Variables
     float vlIntensity = 0.0;
@@ -131,18 +104,10 @@ void computeVolumetricLight(inout vec3 vl, in vec3 translucent, in float dither)
     vec3 vlCol = fmix(lightCol, nSkyColor, timeBrightness * 0.75) * 0.1;
     #endif
 
-    #ifdef NETHER_SMOKE
-    vlIntensity = NETHER_SMOKE_STRENGTH;
-    #endif
-
     //LPV Fog Variables
     float lpvFogIntensity = LPV_FOG_STRENGTH * (2.0 - float(isEyeInWater == 1) * 1.0);
     #ifdef OVERWORLD
           lpvFogIntensity *= (3.0 - eBS * timeBrightnessSqrt - caveFactor * 2.0 + 2.0 * wetness * eBS);
-    #elif defined NETHER
-          lpvFogIntensity *= 0.75;
-    #elif defined END
-          lpvFogIntensity *= 2.0;
     #endif
 
     if (totalVisibility > 0.0) {
@@ -161,11 +126,6 @@ void computeVolumetricLight(inout vec3 vl, in vec3 translucent, in float dither)
 
         float time = (timeAngle + float(worldDay % 100 + 5)) * 1200.0;
         vec2 wind = vec2(time * speed * 0.005, sin(time * speed * 0.1) * 0.01) * speed * 0.05;
-        #endif
-
-        //Nether Smoke Animation
-        #ifdef NETHER_SMOKE
-        vec3 wind2 = vec3(-sin(frameTimeCounter * 0.3) * 0.2, -4.0 * frameTimeCounter, cos(frameTimeCounter * 0.5) * 0.4);
         #endif
 
         //Ray marcher parameters
@@ -279,15 +239,6 @@ void computeVolumetricLight(inout vec3 vl, in vec3 translucent, in float dither)
                     lpvFogSample *= cloudyNoise;
                     #endif
                 }
-            }
-            #endif
-
-            //Nether Smoke
-            #ifdef NETHER_SMOKE
-            if (lWorldPos < 128.0 && rayPos.y > 40.0 && rayPos.y < 255.0) {
-                float fogSample = getNetherFogSample(rayPos * NETHER_SMOKE_FREQUENCY + wind2 * NETHER_SMOKE_SPEED);
-                float fade = clamp(rayPos.y / 40.0, 0.0, 1.0) * (1.0 - clamp(rayPos.y / 255.0, 0.0, 1.0));
-                vlSample += netherColSqrt * netherColSqrt * netherColSqrt * netherColSqrt * fogSample * (1.0 + fogSample) * 16.0 * fade;
             }
             #endif
 

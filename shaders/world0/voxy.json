@@ -69,10 +69,6 @@
     "framemod8"
     ],
     "samplers": {
-		#ifdef DISTANT_HORIZONS
-		"dhDepthTex0": "sampler2D",
-		"dhDepthTex1": "sampler2D",
-		#endif
 		"depthtex0":"sampler2D",
 		"depthtex1":"sampler2D",
         "gaux1":"sampler2D",
@@ -104,9 +100,9 @@
         #endif
 	}",
     "opaquePatchData":"
-        #include "/voxy_opaque.glsl"
+        #include "./voxy_opaque.glsl"
     ",
     "translucentPatchData":"
-        #include "/voxy_translucent.glsl"
+        #include "./voxy_translucent.glsl"
     "
 }

@@ -1,4 +1,3 @@
-#ifndef NETHER
 float getNoHSquared(float radiusTan, float NoL, float NoV, float VoL) {
     float radiusCos = inversesqrt(1.0 + radiusTan * radiusTan);
 
@@ -117,4 +116,3 @@ vec3 getSpecularHighlight(vec3 normal, vec3 viewPos, float smoothness, float met
 
     return clamp(specular * specularColor, vec3(0.0), vec3(4.0));
 }
-#endif

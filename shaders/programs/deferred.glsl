@@ -24,13 +24,6 @@ uniform mat4 vxProjInv;
 uniform sampler2D vxDepthTexOpaque;
 #endif
 
-#ifdef DISTANT_HORIZONS
-uniform float dhFarPlane, dhNearPlane;
-
-uniform mat4 dhProjectionInverse;
-uniform sampler2D dhDepthTex0;
-#endif
-
 // Includes //
 #include "/lib/util/bayerDithering.glsl"
 #include "/lib/lighting/ambientOcclusion.glsl"
@@ -43,9 +36,6 @@ void main() {
     #ifdef VOXY
     float vxZ = texture2D(vxDepthTexOpaque, texCoord.xy).r;
     #endif
-    #ifdef DISTANT_HORIZONS
-    float dhZ = texture2D(dhDepthTex0, texCoord.xy).r;
-    #endif
 
     if (z < 1.0) {
         ao = calculateAO(z, depthtex0, gbufferProjectionInverse, near, far, 0.25, false);
@@ -54,10 +44,6 @@ void main() {
         const float vxNear = 16.0;
         const float vxFar = 48000.0;
         ao = calculateAO(vxZ, vxDepthTexOpaque, vxProjInv, vxNear, vxFar, 0.25, true);
-    #endif
-    #ifdef DISTANT_HORIZONS
-    } else if (dhZ < 1.0) {
-        ao = calculateAO(dhZ, dhDepthTex0, dhProjectionInverse, dhNearPlane, dhFarPlane, 0.25, true);
     #endif
     }
 

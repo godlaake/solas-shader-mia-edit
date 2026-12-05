@@ -38,8 +38,6 @@ vec3 computeScreenSpaceShadows(vec3 viewPos, vec3 lightVector, sampler2D depthte
 
     #ifdef OVERWORLD
 	vec3 shadowCol = ambientCol;
-    #else
-    vec3 shadowCol = endAmbientCol;
     #endif
 
 	return mix(shadowCol, vec3(1.0), min(0.5 + shadow * 0.5, 1.0));

@@ -1,8 +1,3 @@
-#if defined END_FLASHES && (!defined VOXY_OPAQUE && !defined VOXY_TRANSLUCENT)
-uniform vec3 endFlashPosition;
-uniform float endFlashIntensity;
-#endif
-
 void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in vec3 viewPos, in vec3 worldPos, in vec3 newNormal, inout vec3 shadow, in vec2 lightmap, 
                       in float NoU, in float NoL, in float NoE,
                       in float subsurface, in float emission, in float smoothness, in float metalness, in float f0, in float parallaxShadow) {
@@ -28,7 +23,7 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     vec3 blockLighting = blockLightCol * blockLightMap * (1.0 - emission);
 
     //Floodfill Lighting. Works only on Iris
-    #if !defined GBUFFERS_BASIC && !defined GBUFFERS_WATER && !defined GBUFFERS_TEXTURED && !defined DH_TERRAIN && !defined DH_WATER && defined VX_SUPPORT
+    #if !defined GBUFFERS_BASIC && !defined GBUFFERS_WATER && !defined GBUFFERS_TEXTURED && defined VX_SUPPORT
     vec3 voxelPos = worldToVoxel(worldPos);
 
     float floodfillFade = maxOf(abs(worldPos) / (voxelVolumeSize * 0.5));
@@ -83,14 +78,12 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     //Subsurface scattering
     #if defined OVERWORLD
     float VoL = clamp(dot(normalize(viewPos), lightVec), 0.0, 1.0);
-    #elif defined END
-    float VoL = clamp(dot(normalize(viewPos), sunVec), 0.0, 1.0);
     #endif
 
     float VoUPositive = dot(normalize(viewPos), upVec) * 0.5 + 0.5;
 
     float sss = 0.0;
-    #if defined OVERWORLD || defined END
+    #if defined OVERWORLD
     if (subsurface > 0.0) {
         float wrap = subsurface * 0.8;
         float wrapNoL = clamp((NoL + wrap) / (1.0 + wrap), 0.0, 1.0);
@@ -113,7 +106,6 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     float fade = clamp(length(worldPos) * 0.01, 0.0, 1.0);
     vec3 worldPosM = worldPos;
 
-    #ifndef NETHER
     #ifdef REALTIME_SHADOWS
     if (NoL > 0.0001 && shadowVisibility > 0.0) {
         float lightmapS = lightmap.y * lightmap.y * (3.0 - 2.0 * lightmap.y);
@@ -169,7 +161,6 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     vec3 fakeShadow = getFakeShadow(lightmap.y) * NoL;
 
     shadow = fmix(fakeShadow, realShadow, vec3(shadowVisibility));
-    #endif
 
     //Cloud Shadows
     float cloudShadow = 1.0;
@@ -204,12 +195,9 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     //Specular Highlight
     vec3 specularHighlight = vec3(0.0);
 
-    #if (defined GBUFFERS_TERRAIN || defined GBUFFERS_ENTITIES || defined GBUFFERS_BLOCK || defined VOXY_OPAQUE) && !defined NETHER && defined SPECULAR_HIGHLIGHTS
+    #if (defined GBUFFERS_TERRAIN || defined GBUFFERS_ENTITIES || defined GBUFFERS_BLOCK || defined VOXY_OPAQUE) && defined SPECULAR_HIGHLIGHTS
     if (emission < 0.01) {
         float smoothnessF = 0.10 + lAlbedo * 0.15;
-        #ifdef END
-              smoothness -= 0.10;
-        #endif
               smoothnessF = fmix(smoothnessF, 1.0, smoothness);
 
         float effectiveF0 = (f0 > 0.0) ? f0 : (metalness > 0.5 ? 1.0 : 0.5);
@@ -281,17 +269,9 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     vec3 auroraColor = fmix(lowColor, upColor, colorMixer);
 
     sceneLighting *= (1.0 - auroraVisibility) + auroraVisibility * auroraColor;
-    #endif
-    #elif defined END
-    vec3 sceneLighting = fmix(endAmbientCol, endLightCol, shadow) * 0.25;
-    #ifdef END_FLASHES
-    vec3 worldEndFlashPosition = mat3(gbufferModelViewInverse) * endFlashPosition;
-    float endFlashDirection = clamp(dot(normalize(ToWorld(endFlashPosition * 100000000.0)), worldNormal), 0.0, 1.0);
-    sceneLighting = fmix(sceneLighting, endFlashCol, 0.125 * endFlashDirection * endFlashDirection * endFlashIntensity);
-    #endif
-    #elif defined NETHER
-    vec3 sceneLighting = pow(netherColSqrt, vec3(0.75)) * 0.025;
-    #endif
+    #endif // AURORA_LIGHTING_INFLUENCE
+
+    #endif // OVERWORLD
 
     //Lightning Flash
     float lightningFlash = 0.0;
@@ -313,7 +293,7 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     //Vanilla AO
     #ifdef VANILLA_AO
     float aoMixer = (1.0 - vanillaAo) * (1.0 - blockLightMap) * (1.0 - float(emission > 0.0));
-    #if defined OVERWORLD || defined END
+    #if defined OVERWORLD
             aoMixer *= 1.0 - float(length(shadow) > 0.0) * 0.5;
     #endif
 

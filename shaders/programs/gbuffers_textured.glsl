@@ -10,7 +10,7 @@ in vec3 normal;
 in vec2 texCoord, lmCoord;
 
 // Uniforms //
-uniform int dhRenderDistance, vxRenderDistance;
+uniform int vxRenderDistance;
 uniform int isEyeInWater;
 uniform int frameCounter;
 
@@ -50,9 +50,6 @@ uniform vec3 cameraPosition;
 #if defined MODDED_FOG && defined OVERWORLD
 uniform vec3 fogColor;
 #endif
-#ifdef NETHER
-uniform vec3 fogColor;
-#endif
 
 uniform vec4 lightningBoltPosition;
 
@@ -70,11 +67,6 @@ const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(
 float fractTimeAngle = fract(timeAngle - 0.25);
 float ang = (fractTimeAngle + (cos(fractTimeAngle * 3.14159265358979) * -0.5 + 0.5 - fractTimeAngle) / 3.0) * 6.28318530717959;
 vec3 sunVec = normalize((gbufferModelView * vec4(vec3(-sin(ang), cos(ang) * sunRotationData) * 2000.0, 1.0)).xyz);
-#elif defined END
-const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(sunPathRotation * 0.01745329251994));
-vec3 sunVec = normalize((gbufferModelView * vec4(1.0, sunRotationData * 2000.0, 1.0)).xyz);
-#else
-vec3 sunVec = vec3(0.0);
 #endif
 
 vec3 upVec = normalize(gbufferModelView[1].xyz);
@@ -137,10 +129,6 @@ void main() {
 	float NoU = clamp(dot(newNormal, upVec), -1.0, 1.0);
     #if defined OVERWORLD
 	float NoL = clamp(dot(newNormal, lightVec), 0.0, 1.0);
-    #elif defined END
-    float NoL = clamp(dot(newNormal, sunVec), 0.0, 1.0);
-    #else
-    float NoL = 0.0;
     #endif
 	float NoE = clamp(dot(newNormal, eastVec), -1.0, 1.0);
 
@@ -173,10 +161,6 @@ void main() {
     float atmosphereHardMixFactor = 0.0;
     vec3 atmosphereColor = getAtmosphere(viewPos.xyz, worldPos.xyz, atmosphereHardMixFactor);
 		    atmosphereColor *= 1.0 + Bayer8(gl_FragCoord.xy) / 64.0;
-	#elif defined NETHER
-	vec3 atmosphereColor = netherColSqrt.rgb * 0.25;
-	#elif defined END
-	vec3 atmosphereColor = endAmbientColSqrt * 0.175;
 	#endif
 
     Fog(albedo.rgb, viewPos, atmosphereColor, 0.0);

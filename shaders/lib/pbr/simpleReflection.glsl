@@ -78,10 +78,6 @@ void getReflection(inout vec3 color, in vec3 viewPos, in vec3 newNormal, in vec3
             skyOcclusion *= skyOcclusion;
             falloff = mix(falloff, reflectedAtmosphere, skyOcclusion);
         }
-        #elif defined NETHER
-        falloff = netherColSqrt.rgb * 0.25;
-        #elif defined END
-        falloff = endAmbientColSqrt * 0.25;
         #endif
 
         #if MC_VERSION >= 11900

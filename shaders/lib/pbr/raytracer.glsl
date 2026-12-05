@@ -58,12 +58,6 @@ vec4 Raytrace(sampler2D depthtex, vec3 viewPos, vec3 normal, float dither, out f
             hitViewPos = nvec3(vxProjInv * nvec4(vec3(pos.xy, sampleDepth) * 2.0 - 1.0));
         }
         #endif
-        #ifdef DISTANT_HORIZONS
-        if (sampleDepth >= 1.0) {
-            sampleDepth = texture2D(dhDepthTex1, pos.xy).r;
-            hitViewPos = nvec3(dhProjectionInverse * nvec4(vec3(pos.xy, sampleDepth) * 2.0 - 1.0));
-        }
-        #endif
         #endif
 
         dist = abs(dot(normalize(start - hitViewPos), normal));

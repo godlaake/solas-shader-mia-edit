@@ -1,13 +1,9 @@
-#if defined STARS || defined END_STARS
+#if defined STARS
 #include "/lib/atmosphere/stars.glsl"
 #endif
 
 #ifdef MILKY_WAY
 #include "/lib/atmosphere/milkyWay.glsl"
-#endif
-
-#ifdef END_NEBULA
-#include "/lib/atmosphere/endNebula.glsl"
 #endif
 
 #ifdef AURORA
