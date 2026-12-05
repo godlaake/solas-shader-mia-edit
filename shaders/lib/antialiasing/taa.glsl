@@ -1,3 +1,11 @@
+/* 
+BSL Shaders v10 Series by Capt Tatsu 
+https://capttatsu.com 
+
+Note from godlaake: This code was copied line by line from BSL Shader and it's different from the current Solas TAA at the time of writing this note. 
+					A big thanks to Capt Tatsu, be always reminded that Solas MIA Edit is an EDIT, not a "new" shaderpack.
+*/ 
+
 vec2 neighbourOffsets[8] = vec2[8](
 	vec2( 0.0, -1.0),
 	vec2(-1.0,  0.0),
@@ -9,19 +17,48 @@ vec2 neighbourOffsets[8] = vec2[8](
 	vec2( 1.0,  1.0)
 );
 
-//Catmull-Rom sampling from Filmic SMAA presentation
-vec3 textureCatmullRom(sampler2D colortex, vec2 coord, vec2 view) {
-    vec2 position = coord * view;
-    vec2 centerPosition = floor(position - 0.5) + 0.5;
-    vec2 diff = position - centerPosition;
-    vec2 diff2 = diff * diff;
-    vec2 diff3 = diff * diff2;
+vec3 GetBlurredColor(vec2 view) {
+	float blurFactor = 0.1667;
+	vec3 color = texture2DLod(colortex1, texCoord + neighbourOffsets[4] * blurFactor / view, 0).rgb;
+		 color+= texture2DLod(colortex1, texCoord + neighbourOffsets[5] * blurFactor / view, 0).rgb;
+		 color+= texture2DLod(colortex1, texCoord + neighbourOffsets[6] * blurFactor / view, 0).rgb;
+		 color+= texture2DLod(colortex1, texCoord + neighbourOffsets[7] * blurFactor / view, 0).rgb;
+		 
+	color /= 4.0;
 
-    const float c = 0.7;
-    vec2 w0 = -c * diff3 + 2.0 * c * diff2 - c * diff;
-    vec2 w1 =  (2.0 - c) * diff3 - (3.0 - c) * diff2 + 1.0;
-    vec2 w2 = -(2.0 - c) * diff3 + (3.0 - 2.0 * c) * diff2 + c * diff;
-    vec2 w3 = c * diff3 - c * diff2;
+	return color;
+}
+
+//Previous frame reprojection from Chocapic13
+vec2 Reprojection(vec3 pos, mat4 projectionInverse, mat4 previousProjection, bool useHand) {
+	pos = pos * 2.0 - 1.0;
+
+	vec4 viewPosPrev = projectionInverse * vec4(pos, 1.0);
+	viewPosPrev /= viewPosPrev.w;
+	viewPosPrev = gbufferModelViewInverse * viewPosPrev;
+
+	vec3 cameraOffset = cameraPosition - previousCameraPosition;
+	cameraOffset *= float(pos.z > 0.56 || !useHand);
+
+	vec4 previousPosition = viewPosPrev + vec4(cameraOffset, 0.0);
+	previousPosition = gbufferPreviousModelView * previousPosition;
+	previousPosition = previousProjection * previousPosition;
+	return previousPosition.xy / previousPosition.w * 0.5 + 0.5;
+}
+
+//Catmull-Rom sampling from Filmic SMAA presentation
+vec3 textureCatmullRom(sampler2D colortex, vec2 texcoord, vec2 view) {
+    vec2 position = texcoord * view;
+    vec2 centerPosition = floor(position - 0.5) + 0.5;
+    vec2 f = position - centerPosition;
+    vec2 f2 = f * f;
+    vec2 f3 = f * f2;
+
+    float c = 0.7;
+    vec2 w0 =        -c  * f3 +  2.0 * c         * f2 - c * f;
+    vec2 w1 =  (2.0 - c) * f3 - (3.0 - c)        * f2         + 1.0;
+    vec2 w2 = -(2.0 - c) * f3 + (3.0 -  2.0 * c) * f2 + c * f;
+    vec2 w3 =         c  * f3 -                c * f2;
 
     vec2 w12 = w1 + w2;
     vec2 tc12 = (centerPosition + w2 / w12) / view;
@@ -33,42 +70,43 @@ vec3 textureCatmullRom(sampler2D colortex, vec2 coord, vec2 view) {
                  vec4(texture2DLod(colortex, vec2(tc12.x, tc12.y), 0).gba, 1.0) * (w12.x * w12.y) +
                  vec4(texture2DLod(colortex, vec2(tc3.x,  tc12.y), 0).gba, 1.0) * (w3.x  * w12.y) +
                  vec4(texture2DLod(colortex, vec2(tc12.x, tc3.y ), 0).gba, 1.0) * (w12.x * w3.y );
-
     return color.rgb / color.a;
 }
 
-vec3 RGBToYCoCg(vec3 color) {
+vec3 RGBToYCoCg(vec3 col) {
 	return vec3(
-		color.r * 0.25 + color.g * 0.5 + color.b * 0.25,
-		color.r * 0.5 - color.b * 0.5,
-		color.r * -0.25 + color.g * 0.5 + color.b * -0.25
+		col.r * 0.25 + col.g * 0.5 + col.b * 0.25,
+		col.r * 0.5 - col.b * 0.5,
+		col.r * -0.25 + col.g * 0.5 + col.b * -0.25
 	);
 }
 
-vec3 YCoCgToRGB(vec3 color) {
-	float n = color.r - color.b;
-	return vec3(n + color.g, color.r + color.b, n - color.g);
+vec3 YCoCgToRGB(vec3 col) {
+	float n = col.r - col.b;
+	return vec3(n + col.g, col.r + col.b, n - col.g);
 }
 
-vec3 ClipAABB(vec3 q, vec3 minAABB, vec3 maxAABB){
-	vec3 clipP = (maxAABB + minAABB) * 0.5;
-	vec3 clipE = (maxAABB - minAABB) * 0.5 + 0.00000001;
+vec3 ClipAABB(vec3 q,vec3 aabb_min, vec3 aabb_max){
+	vec3 p_clip = 0.5 * (aabb_max + aabb_min);
+	vec3 e_clip = 0.5 * (aabb_max - aabb_min) + 0.00000001;
 
-	vec3 clipV = q - vec3(clipP);
-	vec3 unitV = clipV.xyz / clipE;
-	vec3 unitA = abs(unitV);
-	float maxUnit = max(unitA.x, max(unitA.y, unitA.z));
+	vec3 v_clip = q - vec3(p_clip);
+	vec3 v_unit = v_clip.xyz / e_clip;
+	vec3 a_unit = abs(v_unit);
+	float ma_unit = max(a_unit.x, max(a_unit.y, a_unit.z));
 
-	if (maxUnit > 1.0) return vec3(clipP) + clipV / maxUnit;
-	else return q;
+	if (ma_unit > 1.0)
+		return vec3(p_clip) + v_clip / ma_unit;
+	else
+		return q;
 }
 
-vec3 NeighbourhoodClipping(vec3 color, vec3 tempColor, vec2 view) {
+vec3 NeighbourhoodClipping(vec3 color, vec3 tempColor, vec2 texelSize) {
 	vec3 minclr = RGBToYCoCg(color);
 	vec3 maxclr = minclr;
 
 	for(int i = 0; i < 8; i++) {
-		vec2 offset = neighbourOffsets[i] * view;
+		vec2 offset = neighbourOffsets[i] * texelSize;
 		vec3 clr = texture2DLod(colortex1, texCoord + offset, 0.0).rgb;
 
 		clr = RGBToYCoCg(clr);
@@ -81,28 +119,70 @@ vec3 NeighbourhoodClipping(vec3 color, vec3 tempColor, vec2 view) {
 	return YCoCgToRGB(tempColor);
 }
 
-vec4 TemporalAA(inout vec3 color, float tempData, float z1) {
+vec4 TemporalAA(inout vec3 color, float tempData) {
 	vec2 view = vec2(viewWidth, viewHeight);
-	vec3 coord = vec3(texCoord, z1);
-	vec2 prvCoord = Reprojection(coord);
-	
-	vec3 tempColor = textureCatmullRom(colortex2, prvCoord, view);
+	vec2 texel = 1.0 / view;
 
-	if (tempColor == vec3(0.0)) {
-		color = texture2DLod(colortex1, texCoord, 0).rgb;
-		return vec4(tempData, color);
+	vec3 blur = GetBlurredColor(view);
+	float depth = texture2D(depthtex1, texCoord).r;
+
+	#ifdef VOXY
+	float vxDepth = texture2D(vxDepthTexOpaque, texCoord).r;
+	#endif
+
+	vec3 coord = vec3(texCoord, depth);
+	vec2 prvCoord = Reprojection(coord, gbufferProjectionInverse, gbufferPreviousProjection, true);
+
+	#ifdef VOXY
+	if (depth >= 1.0 && vxDepth < 1.0) {
+		vec3 vxCoord = vec3(texCoord, vxDepth);
+		prvCoord = Reprojection(vxCoord, vxProjInv, vxProjPrev, false);
+	}
+	#endif
+
+	float entityCenter = texture2D(colortex3, texCoord).b;
+	bool isEntityDilated = (abs(entityCenter - 0.25) < 0.03) || (depth <= 0.56);
+	for (int i = 0; i < 8; i++) {
+		float eMask = texture2D(colortex3, texCoord + neighbourOffsets[i] * texel * 1.5).b;
+		isEntityDilated = isEntityDilated || (abs(eMask - 0.25) < 0.03);
 	}
 
-	tempColor = NeighbourhoodClipping(color, tempColor, 1.0 / view);
+	float prvInside = float(prvCoord.x > 0.0 && prvCoord.x < 1.0 && prvCoord.y > 0.0 && prvCoord.y < 1.0);
+	vec2 offset1 = texel * 2.0;
+	float prvEntity = max(texture2D(colortex2, prvCoord).r,
+	                  max(max(texture2D(colortex2, prvCoord + vec2(offset1.x, 0.0)).r,
+	                          texture2D(colortex2, prvCoord - vec2(offset1.x, 0.0)).r),
+	                      max(texture2D(colortex2, prvCoord + vec2(0.0, offset1.y)).r,
+	                          texture2D(colortex2, prvCoord - vec2(0.0, offset1.y)).r))) * prvInside;
+	bool wasEntity = prvEntity > 0.5;
+
+	#ifdef LENS_FLARE
+	float outTempData = (texCoord.x > 2.0 * texel.x && texCoord.x < 4.0 * texel.x && texCoord.y < 2.0 * texel.y)
+	                    ? tempData : (isEntityDilated ? 1.0 : 0.0);
+	#else
+	float outTempData = isEntityDilated ? 1.0 : 0.0;
+	#endif
+
+	vec3 tempColor = textureCatmullRom(colortex2, prvCoord, view);
+
+	if(tempColor == vec3(0.0)) {
+		color = blur;
+		return vec4(outTempData, color);
+	}
+
+	tempColor = NeighbourhoodClipping(color, tempColor, texel);
 
 	vec2 velocity = (texCoord - prvCoord.xy) * view;
-	float blendFactor = float(
-		prvCoord.x > 0.0 && prvCoord.x < 1.0 &&
-		prvCoord.y > 0.0 && prvCoord.y < 1.0
-	);
-	blendFactor *= exp(-length(velocity)) * 0.3 + 0.6;
+	float blendFactor = prvInside;
+	blendFactor *= exp(-length(velocity)) * 0.2 + 0.7;
+
+	if (isEntityDilated || wasEntity) {
+		blendFactor = 0.0;
+	}
 	
 	color = mix(color, tempColor, blendFactor);
 
-	return vec4(tempData, color);
+	vec3 outColor = color;
+
+	return vec4(outTempData, outColor);
 }

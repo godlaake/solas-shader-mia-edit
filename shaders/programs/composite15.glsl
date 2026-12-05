@@ -20,6 +20,12 @@ uniform float aspectRatio;
 uniform sampler2D depthtex1;
 uniform sampler2D colortex1;
 uniform sampler2D colortex2;
+uniform sampler2D colortex3;
+
+#ifdef VOXY
+uniform mat4 vxProjPrev, vxProjInv;
+uniform sampler2D vxDepthTexOpaque;
+#endif
 
 #if defined MOTION_BLUR || defined TAA
 uniform vec3 cameraPosition, previousCameraPosition;
@@ -69,7 +75,7 @@ void main() {
 	//Temporal Anti-Aliasing
 	vec4 previousColor = vec4(texture2D(colortex2, texCoord).r, 0.0, 0.0, 0.0);
 	#ifdef TAA
-	     previousColor = TemporalAA(color, previousColor.r, z1);
+	     previousColor = TemporalAA(color, previousColor.r);
 	#endif
 
     /* DRAWBUFFERS:12 */
