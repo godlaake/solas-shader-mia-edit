@@ -1,143 +1,141 @@
-#define COMPOSITE_0
-
-// Setings //
 #include "/lib/common.glsl"
 
 #ifdef FSH
 
-// VSH Data //
-in vec2 texCoord;
+flat in float closedSpaceFactor;
 
-// Uniforms //
-uniform sampler2D colortex0;
-
-#if defined VL || defined LPV_FOG
-uniform int frameCounter;
+uniform sampler2D depthtex0;
+uniform sampler2D noisetex;
 uniform int isEyeInWater;
-
-#if defined VL && defined VC_SHADOWS
-uniform int worldDay;
-#endif
-
-uniform float shadowFade;
-uniform float far, near;
+uniform int frameCounter;
 uniform float viewWidth, viewHeight;
 uniform float frameTimeCounter;
-uniform float timeAngle, timeBrightness;
-uniform float wetness;
-uniform float blindFactor, nightVision;
+uniform float blindFactor;
 #if MC_VERSION >= 11900
 uniform float darknessFactor;
 #endif
-
-#if MC_VERSION >= 12104
-uniform float isPaleGarden;
-#endif
-
+uniform vec3 cameraPosition;
+uniform mat4 gbufferProjectionInverse;
+uniform mat4 gbufferModelViewInverse;
 uniform ivec2 eyeBrightnessSmooth;
-
-uniform vec3 skyColor, cameraPosition;
-
-uniform sampler2D colortex1;
-uniform sampler2D colortex3;
-
-#ifdef LPV_FOG
-uniform sampler3D floodfillSampler, floodfillSamplerCopy;
-#endif
-
-uniform sampler2D noisetex;
-uniform sampler2D shadowcolor0;
-uniform sampler2D shadowtex0, shadowtex1;
-uniform sampler2D depthtex0, depthtex1;
+uniform float timeBrightness, wetness;
 
 #ifdef VOXY
 uniform sampler2D vxDepthTexOpaque, vxDepthTexTrans;
-
 uniform mat4 vxProjInv;
 #endif
 
-uniform mat4 gbufferProjection;
-uniform mat4 gbufferProjectionInverse;
+float eBS = clamp(float(eyeBrightnessSmooth.y) / 240.0, 0.0, 1.0);
+float caveFactor = mix(clamp((cameraPosition.y - 56.0) / 16.0, float(sign(isEyeInWater)), 1.0), 1.0, eBS);
+
+#ifdef VL
+uniform int worldDay;
+uniform float timeAngle, shadowFade;
 uniform mat4 gbufferModelView;
-uniform mat4 gbufferModelViewInverse;
-uniform mat4 shadowModelView;
-uniform mat4 shadowProjection;
+uniform mat4 gbufferProjection;
+uniform mat4 shadowModelView, shadowProjection;
+uniform sampler2D shadowtex0;
+uniform sampler2D shadowtex1; // opaque depth: water must not extinguish sunlight
+uniform vec3 skyColor;
+
+#if defined SHADOW_COLOR && (defined VL_COLOR_SHADOWS || defined WATER_CAUSTICS)
+uniform sampler2D shadowcolor0;
+#endif
 #endif
 
-// Global Variables //
-#if defined VL || defined LPV_FOG
-#if defined OVERWORLD
+#if defined LPV_FOG && defined VX_SUPPORT
+uniform sampler3D floodfillSampler, floodfillSamplerCopy;
+#endif
+
+#include "/lib/abyss/abyssUtils.glsl"
+
+#ifdef VL
 const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(sunPathRotation * 0.01745329251994));
 float fractTimeAngle = fract(timeAngle - 0.25);
 float ang = (fractTimeAngle + (cos(fractTimeAngle * 3.14159265358979) * -0.5 + 0.5 - fractTimeAngle) / 3.0) * 6.28318530717959;
 vec3 sunVec = normalize((gbufferModelView * vec4(vec3(-sin(ang), cos(ang) * sunRotationData) * 2000.0, 1.0)).xyz);
-#endif
-
 vec3 upVec = normalize(gbufferModelView[1].xyz);
-
-float eBS = eyeBrightnessSmooth.y / 240.0;
-float caveFactor = mix(clamp((cameraPosition.y - 56.0) / 16.0, float(sign(isEyeInWater)), 1.0), 1.0, sqrt(eBS));
-float sunVisibility = clamp((dot( sunVec, upVec) + 0.15) * 3.0, 0.0, 1.0);
-float moonVisibility = clamp((dot(-sunVec, upVec) + 0.15) * 3.0, 0.0, 1.0);
+float sunVisibility = clamp((dot(sunVec, upVec) + 0.15) * 3.0, 0.0, 1.0);
 vec3 lightVec = sunVec * ((timeAngle < 0.5325 || timeAngle > 0.9675) ? 1.0 : -1.0);
 #endif
 
-// Includes //
-#if defined VL || defined LPV_FOG
 #include "/lib/util/transformMacros.glsl"
 #include "/lib/util/ToView.glsl"
-#include "/lib/util/ToWorld.glsl"
-#include "/lib/util/ToShadow.glsl"
-#include "/lib/color/lightColor.glsl"
-#include "/lib/atmosphere/spaceConversion.glsl"
+#include "/lib/atmosphere/volumetricResolution.glsl"
 
-#if defined VL && defined VC_SHADOWS
+#ifdef VL
+#include "/lib/color/lightColor.glsl"
+#if defined VC_SHADOWS && defined VOLUMETRIC_CLOUDS
 #include "/lib/lighting/cloudShadows.glsl"
 #endif
+#endif
 
-#ifdef LPV_FOG
-#include "/lib/lighting/lightning.glsl"
+#if defined LPV_FOG && defined VX_SUPPORT
 #include "/lib/vx/voxelization.glsl"
 #endif
 
 #include "/lib/atmosphere/volumetrics.glsl"
-#endif
 
-// Main //
 void main() {
-	vec3 color = texture2D(colortex0, texCoord).rgb;
+    vec4 volumetrics = vec4(0.0, 0.0, 0.0, 1.0);
 
-	#if defined VL || defined LPV_FOG
-	vec3 volumetrics = vec3(0.0);
+    #if defined VL || (defined LPV_FOG && defined VX_SUPPORT)
+    if (isEyeInWater != 2) {
+        ivec2 pixel = clamp(getVolumetricPixel(), ivec2(0), textureSize(depthtex0, 0) - 1);
+        float dither = texture2D(noisetex, gl_FragCoord.xy / 512.0).b;
+        #ifdef TAA
+        dither = fract(dither + 1.61803398875 * mod(float(frameCounter), 3600.0));
+        #endif
 
-	float blueNoiseDither = texture2D(noisetex, gl_FragCoord.xy / 512.0).b;
-	#ifdef TAA
-		  blueNoiseDither = fract(blueNoiseDither + 1.61803398875 * mod(float(frameCounter), 3600.0));
-	#endif
+        volumetrics = computeVolumetricLight((vec2(pixel) + 0.5) / vec2(textureSize(depthtex0, 0)), texelFetch(depthtex0, pixel, 0).r, dither);
+    }
+    #endif
 
-	vec3 translucent = texture2D(colortex1, texCoord).rgb;
-
-	computeVolumetricLight(color, translucent, blueNoiseDither);
-	#endif
-
-	/* DRAWBUFFERS:0 */
-	gl_FragData[0].rgb = color;
+    /* RENDERTARGETS: 8 */
+    gl_FragData[0] = volumetrics;
 }
 
 #endif
 
-//**//**//**//**//**//**//**//**//**//**//**//**//**//**//
-
 #ifdef VSH
 
-// VSH Data //
-out vec2 texCoord;
+flat out float closedSpaceFactor;
 
-// Main //
+uniform sampler2D depthtex0;
+uniform int isEyeInWater;
+uniform float far, near;
+uniform vec3 cameraPosition;
+uniform ivec2 eyeBrightnessSmooth;
+
+float eBS = clamp(float(eyeBrightnessSmooth.y) / 240.0, 0.0, 1.0);
+float caveFactor = mix(clamp((cameraPosition.y - 56.0) / 16.0, float(sign(isEyeInWater)), 1.0), 1.0, eBS);
+
+//Five fixed screen-space probes detect a roof or nearby walls without
+//changing the fog multiplier at individual sky/geometry pixel boundaries.
+float getEnclosedDepth(vec2 uv) {
+    float depth = texture2D(depthtex0, uv).r;
+    float linearDepth = near * far / max(far - depth * (far - near), 0.0001);
+    return 1.0 - smoothstep(12.0, 72.0, linearDepth);
+}
+
+float getClosedSpaceFactor() {
+    float depthEnclosure = getEnclosedDepth(vec2(0.50, 0.78)) * 0.30;
+          depthEnclosure += getEnclosedDepth(vec2(0.25, 0.63)) * 0.19;
+          depthEnclosure += getEnclosedDepth(vec2(0.75, 0.63)) * 0.19;
+          depthEnclosure += getEnclosedDepth(vec2(0.32, 0.40)) * 0.16;
+          depthEnclosure += getEnclosedDepth(vec2(0.68, 0.40)) * 0.16;
+
+    float skyOcclusion = 1.0 - smoothstep(0.25, 0.85, eBS);
+    float roofEnclosure = smoothstep(0.30, 0.75, depthEnclosure) * (0.25 + 0.75 * skyOcclusion);
+    float caveEnclosure = (1.0 - caveFactor) * (0.50 + 0.50 * skyOcclusion);
+    float ambientEnclosure = skyOcclusion * 0.35;
+    return clamp(max(max(roofEnclosure, caveEnclosure), ambientEnclosure), 0.0, 1.0);
+}
+
 void main() {
-	texCoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
+    gl_Position = ftransform();
 
-	gl_Position = ftransform();
+    closedSpaceFactor = getClosedSpaceFactor();
 }
 
 #endif

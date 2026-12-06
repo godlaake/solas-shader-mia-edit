@@ -37,6 +37,7 @@ uniform mat4 gbufferModelView;
 
 // Global Variables //
 #ifdef WATER_FOG
+#include "/lib/abyss/abyssUtils.glsl"
 #if defined OVERWORLD
 const vec2 sunRotationData = vec2(cos(sunPathRotation * 0.01745329251994), -sin(sunPathRotation * 0.01745329251994));
 float fractTimeAngle = fract(timeAngle - 0.25);

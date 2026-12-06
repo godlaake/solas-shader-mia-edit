@@ -39,13 +39,14 @@ void drawPlanarClouds(inout vec4 pc, in vec3 atmosphereColor, in vec3 worldPos, 
     planeCoord *= 2.0 - distanceFactor;
 
 	if (distanceFactor > 0.0) {
+        float cloudTime = getAbyssCloudTime(worldDay);
         vec2 warp;
-        warp.x = sin(planeCoord.z * 0.5 - frameTimeCounter * 0.001);
-        warp.y = cos(planeCoord.x * 0.3 - frameTimeCounter * 0.002);
+        warp.x = sin(planeCoord.z * 0.5 - cloudTime * 0.001);
+        warp.y = cos(planeCoord.x * 0.3 - cloudTime * 0.002);
 
         planeCoord.xz += warp * 0.5;
 
-		vec2 coord = cameraPosition.xz * 0.00025 * (0.5 - spaceFactor10k) + planeCoord.xz * 1.25 + frameTimeCounter * 0.005;
+		vec2 coord = cameraPosition.xz * 0.00025 * (0.5 - spaceFactor10k) + planeCoord.xz * 1.25 + cloudTime * 0.005;
 		vec3 worldLightVec = normalize(ToWorld(lightVec * 100000000.0));
 		float noise = samplePlanarCloudNoise(coord);
 		float lightingNoise = samplePlanarCloudNoise(coord + worldLightVec.xz * 0.025);

@@ -12,6 +12,11 @@ option.SOLAS_BY_SEPTONIOUS.comment=Discord: https://discord.gg/4uTAUQR2xu. GitHu
 #=======================================================# ATMOSPHERICS #=======================================================#
 
 screen.ATMOSPHERICS=Atmospherics
+option.VOLUMETRICS_RESOLUTION=Volumetrics Resolution
+option.VOLUMETRICS_RESOLUTION.comment=Resolution that clouds, volumetric light and light fog are marched at. §c[-]§r Full marches four times as many pixels as Half.
+value.VOLUMETRICS_RESOLUTION.1=Full
+value.VOLUMETRICS_RESOLUTION.2=Half
+value.VOLUMETRICS_RESOLUTION.4=Quarter
 
 screen.SHADER_CLOUDS_CONFIG=Shader Clouds Config
 
@@ -28,19 +33,39 @@ option.VANILLA_CLOUD_OPACITY=Opacity
 screen.VOLUMETRIC_CLOUDS_CONFIG=Volumetric Clouds Config
 
 option.VOLUMETRIC_CLOUDS=Volumetric Clouds
-option.VC_DETAIL=Detail
-option.VC_DENSITY=Density
-option.VC_AMOUNT=Amount
-option.VC_HEIGHT=Altitude
-option.VC_THICKNESS=Thickness
-option.VC_SPEED=Speed
-option.VC_DISTANCE=Render Distance
-option.VC_OPACITY=Opacity
-option.VC_SCALE=Scale
-option.VC_SCALE.comment=Lower values make clouds smaller while higher values make them bigger.
-option.VC_DYNAMIC_WEATHER=Dynamic Weather
-option.VC_DYNAMIC_WEATHER.comment=Enables complex simulation of realistic per-day weather.
 option.VC_SHADOWS=Cloud Shadows
+option.VC_SHADOW_STRENGTH=Shadow Strength
+option.VC_SHADOW_SOFTNESS=Shadow Softness
+option.VC_CLOUD_COVERAGE=Amount
+option.VC_CLOUD_DENSITY=Density
+option.VC_CLOUD_HEIGHT=Altitude
+option.VC_CLOUD_THICKNESS=Thickness
+option.VC_CLOUD_SIZE=Scale
+option.VC_CLOUD_SIZE.comment=Lower values make clouds smaller while higher values make them bigger.
+option.VC_CLOUD_BODY_SCALE=Body Height
+option.VC_CLOUD_BODY_SCALE.comment=Fraction of the cloud layer, counted from its bottom, that the cloud body fills.
+option.VC_CLOUD_SPEED=Speed
+option.VC_WIND_ANGLE=Wind Direction
+option.VC_CLOUD_MAX_DISTANCE=Render Distance
+option.VC_RAIN_TRANSITION=Rain Transition
+option.VC_RAIN_TRANSITION.comment=Seconds the clouds take to get halfway between clear and rainy. Clearing up takes 1.5 times as long.
+suffix.VC_RAIN_TRANSITION=s
+option.VC_SKY_FOG=Sky Fog
+
+screen.VC_SHAPE_CONFIG=Cloud Shape Config
+option.VC_COVERAGE_SCALE=Coverage Scale
+option.VC_CELLULAR_SHAPING=Cellular Shaping
+option.VC_BROAD_NOISE_SCALE=Broad Noise Scale
+option.VC_BROAD_NOISE_STRENGTH=Broad Noise Strength
+option.VC_DETAIL_NOISE_SCALE=Detail Noise Scale
+option.VC_DETAIL_NOISE_STRENGTH=Detail Noise Strength
+
+screen.VC_QUALITY_CONFIG=Cloud Quality Config
+option.VC_CLOUD_STEPS=Steps
+option.VC_CLOUD_MAX_STEPS=Max Steps
+option.VC_LIGHT_STEPS=Light Steps
+option.VC_SIGMA_T=Extinction
+option.VC_MIN_TRANSMITTANCE=Min Transmittance
 
 #----------------------------------------------------------------------------------#
 
@@ -64,6 +89,8 @@ option.VL_STRENGTH_RATIO.comment=Controls the strength of volumetric light rays 
 option.VL_DAY=Day Intensity
 option.VL_MORNING_EVENING=Morning/Evening Intensity
 option.VL_NIGHT=Night Intensity
+option.VL_SCREEN_OCCLUSION=Screen Occlusion
+option.VL_COLOR_SHADOWS=Colored Light Shafts
 
 #----------------------------------------------------------------------------------#
 
@@ -71,8 +98,6 @@ screen.LPV_FOG_CONFIG=Light Fog Config
 
 option.LPV_FOG=Light Fog
 option.LPV_FOG.comment=Allows light sources to contribute to fog illumination
-option.LPV_CLOUDY_FOG=Cloudy Noise
-option.LPV_CLOUDY_FOG.comment=Applies 3D cloudy noise to light fog.
 option.LPV_FOG_STRENGTH=Intensity
 
 #----------------------------------------------------------------------------------#

@@ -1,356 +1,301 @@
-float texture2DShadow(sampler2D shadowtex, vec3 shadowPos) {
-    float shadow = texture2D(shadowtex, shadowPos.xy).r;
+#ifndef VOLUMETRIC_CLOUDS_GLSL
+#define VOLUMETRIC_CLOUDS_GLSL
 
-    return clamp((shadow - shadowPos.z) * 65536.0, 0.0, 1.0);
+#if defined CLOUD_PASS && VOLUMETRICS_RESOLUTION > 1
+#define VC_STEP_SCALE 2
+#else
+#define VC_STEP_SCALE 1
+#endif
+
+const float cloudSourceBottom = 1000.0;
+const float cloudSourceDepth = VC_SOURCE_DEPTH;
+const float cloudSourceTop = cloudSourceBottom + cloudSourceDepth;
+const float cloudSourceScale = VC_SOURCE_SCALE;
+
+float CloudSaturate(float x) {
+    return clamp(x, 0.0, 1.0);
 }
 
-#ifdef VOLUMETRIC_CLOUDS
-void getDynamicWeather(inout float speed, inout float amount, inout float thickness, inout float density, inout float detail, inout float height, inout float scale) {
-	#ifdef VC_DYNAMIC_WEATHER
-	float day = float(worldDay) + timeAngle;
-    float sinDay05 = sin(day * 0.5);
-    float cosDay075 = cos(day * 0.75);
-    float cosDay15 = cos(day * 1.5);
-    float sinDay2 = sin(day * 2.0);
-    float waveFunction = sinDay05 * cosDay075 + sinDay2 * 0.25 - cosDay15 * 0.75;
-
-    amount += waveFunction * (0.5 + cosDay075 * 0.5) * 0.5 + moonVisibility * 0.125;
-    height += waveFunction * sinDay2 * 75.0;
-    scale += waveFunction * cosDay075 - moonVisibility * 0.25;
-    thickness += waveFunction * waveFunction * cosDay15;
-    density += waveFunction * sinDay05;
-	#endif
-
-	#if MC_VERSION >= 12104
-    amount -= isPaleGarden;
-	#endif
+float CloudStep(float x, float low, float high) {
+    return smoothstep(low, high, x);
 }
 
-float CloudLocalTop(float noiseBase) {
-	float localTop = clamp((noiseBase - 0.48) * 2.15, 0.0, 1.0);
-	      localTop = localTop * localTop * (3.0 - 2.0 * localTop);
-
-	return mix(0.70, 1.08, localTop);
+float CloudCubeSmooth(float x) {
+    return x * x * (3.0 - 2.0 * x);
 }
 
-float CloudVerticalCoverage(float sampleAltitude, float noiseBase) {
-	float localTop = CloudLocalTop(noiseBase);
-
-	float bottomPenalty = (1.0 - smoothstep(0.00, 0.18, sampleAltitude)) * 0.35;
-	float topPenalty = smoothstep(localTop - 0.20, localTop + 0.12, sampleAltitude) * 0.85;
-	float planeGuard = smoothstep(0.94, 1.0, sampleAltitude) * 0.90;
-
-	return bottomPenalty + max(topPenalty, planeGuard);
+float CloudValue3D(vec3 pos) {
+    float zCell = floor(pos.z);
+    float zFraction = fract(pos.z);
+    vec2 uv = pos.xy - vec2(97.0 * zCell);
+    vec2 rg = textureLod(cloudNoiseSampler, uv / 512.0, 0.0).ba;
+    return CloudCubeSmooth(mix(rg.x, rg.y, zFraction));
 }
 
-float CloudHeightDensity(float sampleAltitude, float noiseBase) {
-	float localTop = CloudLocalTop(noiseBase);
+float getAbyssCloudShape(
+    vec2 sampleRelXZ,
+    float sampleY,
+    vec2 coverageData,
+    float centerMask,
+    AbyssCloudLayerState layer,
+    float detailWeight
+) {
+    if (centerMask <= 0.0001) return 0.0;
 
-	float bottomFade = smoothstep(0.00, 0.18, sampleAltitude);
-	float bodyFade = 0.82 + smoothstep(0.16, 0.58, sampleAltitude) * 0.18;
-	float topFade = 1.0 - smoothstep(localTop - 0.20, localTop + 0.14, sampleAltitude) * 0.45;
-	float planeFade = 1.0 - smoothstep(0.965, 1.0, sampleAltitude);
+    float altitude = cloudSourceBottom + (sampleY - layer.cfg.height) * layer.verticalScale;
+    if (altitude < cloudSourceBottom || altitude > cloudSourceTop) return 0.0;
 
-	return clamp((0.30 + bottomFade * 0.70) * bodyFade * topFade * planeFade, 0.0, 1.08);
+    float attenuation = CloudStep(
+        altitude,
+        cloudSourceBottom + cloudSourceDepth * 0.025,
+        cloudSourceTop
+    );
+
+    float coverageNoise = coverageData.r + (coverageData.r - coverageData.g) * VC_CELLULAR_SHAPING;
+          coverageNoise = CloudSaturate(coverageNoise);
+
+    float coverage = ((coverageNoise - layer.coverageBias) * layer.coverageInvRange) - attenuation;
+    coverage = mix(-1.0, coverage, centerMask);
+    if (coverage <= 0.0) return 0.0;
+
+    float wFade = CloudStep(
+        altitude,
+        cloudSourceBottom,
+        cloudSourceBottom + cloudSourceDepth * 0.33
+    ) * 0.5 + 0.5;
+
+    float h = CloudSaturate((altitude - cloudSourceBottom) / cloudSourceDepth);
+    float baseGrowth = CloudStep(h, 0.00, 0.16);
+    float liquidWater = fmix(0.14, 1.0, CloudStep(h, 0.12, 0.72));
+    float topEntrainment = 1.0 - 0.38 * CloudStep(h, 0.74, 1.00);
+
+    float densityFade = 4.0 * layer.cfg.density * baseGrowth * liquidWater * topEntrainment * (1.0 + cloudRain);
+
+    float shape = coverage;
+    float slope = sqrt(1.0 - CloudSaturate(shape));
+
+    vec3 noisePos = vec3(
+        sampleRelXZ.x * layer.noiseUvScale + layer.cfg.noiseOffset.x + layer.noiseDrift.x,
+        altitude * cloudSourceScale - layer.verticalDrift,
+        sampleRelXZ.y * layer.noiseUvScale + layer.cfg.noiseOffset.y + layer.noiseDrift.y
+    );
+
+    noisePos.xy += shape * 0.5;
+    float broadNoise = CloudValue3D(noisePos * VC_BROAD_NOISE_SCALE) * VC_BROAD_NOISE_STRENGTH * wFade;
+
+    shape -= broadNoise * slope;
+    noisePos -= broadNoise * 0.5;
+    if (shape <= 0.0) return 0.0;
+
+    if (detailWeight > 0.0) {
+        slope = sqrt(1.0 - CloudSaturate(shape));
+        shape -= CloudValue3D(noisePos * VC_DETAIL_NOISE_SCALE) * VC_DETAIL_NOISE_STRENGTH * slope * detailWeight;
+    }
+
+    return max(shape, 0.0) * densityFade;
 }
 
-float cloudSampleBase(vec2 coord) {
-	float perlinBase = texture2D(noisetex, coord * 0.5 + vec2(0.17, -0.11)).r * 0.6;
-	      perlinBase += texture2D(noisetex, coord * 1.5 + vec2(-0.07, 0.19)).r * 0.4;
-		  perlinBase = perlinBase * 0.9 + pow3(perlinBase) * 0.4;
+struct CloudLightingData {
+    vec3 sunDirection;
+    vec3 lightColorBase;
+    vec3 ambientColor;
+    float lightHeight;
+    float phase;
+    float extinction;
+    float lightStepMul;
+};
 
-	return clamp((perlinBase - 0.35) * 1.4 + 0.5, 0.0, 1.0);
+CloudLightingData CloudPrepareLighting(vec3 rayDir, vec3 atmosphereColor) {
+    CloudLightingData lighting;
+    atmosphereColor = pow(atmosphereColor, vec3(2.2)) * 2.2;
+    lighting.sunDirection = normalize(mat3(gbufferModelViewInverse) * lightVec);
+    lighting.lightHeight = clamp(lighting.sunDirection.y, 0.0, 1.0);
+    float sunAngle = clamp(dot(rayDir, lighting.sunDirection), -1.0, 1.0);
+    float forwardPhase = pow12(clamp(sunAngle * 0.5 + 0.5, 0.0, 1.0)) * shadowFade;
+    lighting.phase = 1.5 + forwardPhase * 2.5;
+    lighting.extinction = 0.5 - forwardPhase * 0.25;
+    lighting.lightColorBase = fmix(lightCol, atmosphereColor, sunVisibility * 0.5);
+    lighting.ambientColor = fmix(ambientCol, atmosphereColor * 0.25, sunVisibility * 0.5);
+    lighting.lightStepMul = (0.25 + lighting.sunDirection.y * 0.25 * sunVisibility) / float(VC_LIGHT_STEPS);
+    return lighting;
 }
 
-float CloudSampleDetail(vec2 coord, float sampleAltitude, float thickness) {
-	float detailZ = floor(sampleAltitude * float(thickness)) * 0.04;
-	float detailFrac = fract(sampleAltitude * float(thickness));
+float calculateAbyssCloudTransmission(
+    vec2 sampleRelXZ,
+    float sampleY,
+    AbyssCloudLayerState layer,
+    CloudLightingData lighting
+) {
+    float lightStepLength = layer.bodyThickness * lighting.lightStepMul;
+    float depth = 0.0;
+    vec2 posXZ = sampleRelXZ + lighting.sunDirection.xz * (lightStepLength * 0.5);
+    float posY = sampleY + lighting.sunDirection.y * (lightStepLength * 0.5);
+    float layerTopY = layer.cfg.height + layer.bodyThickness;
 
-	float noiseDetailLow = texture2D(noisetex, coord.xy + detailZ).g;
-	float noiseDetailHigh = texture2D(noisetex, coord.xy + detailZ + 0.04).g;
+    for (int i = 0; i < VC_LIGHT_STEPS; i++) {
+        if (posY > layerTopY) break;
+        float centerMask;
+        vec2 cov = sampleAbyssCloudCoverage(posXZ, layer, centerMask);
+        depth += getAbyssCloudShape(posXZ, posY, cov, centerMask, layer, 0.0) * lightStepLength;
+        if (depth * lighting.extinction > 10.0) break;
+        posXZ += lighting.sunDirection.xz * lightStepLength;
+        posY += lighting.sunDirection.y * lightStepLength;
+    }
 
-	float noiseDetail = fmix(noiseDetailLow, noiseDetailHigh, detailFrac);
-
-	return noiseDetail;
+    return exp(-depth * lighting.extinction);
 }
 
-float CloudCoverageDefault(float sampleAltitude, float amount) {
-	float noiseCoverage = abs(sampleAltitude - 0.125);
-
-	noiseCoverage *= sampleAltitude > 0.125 ? (2.5 - amount * 0.1) : 8.0;
-	noiseCoverage = noiseCoverage * noiseCoverage * 4.0;
-
-	return noiseCoverage;
+vec3 CloudLighting(float density, float transmission, float layerDensity, CloudLightingData lighting) {
+    float powder = 1.0 - exp(-density * 4.0);
+    vec3 lightColor = lighting.lightColorBase * max(1.0 / max(layerDensity, 0.15), 2.0);
+    return fmix(
+        lighting.ambientColor * (0.6 + 0.4 * powder),
+        lightColor * lighting.phase * (0.1 + 0.9 * powder) * shadowFade,
+        0.01 + 0.99 * transmission * (0.25 + lighting.lightHeight * 0.75)
+    );
 }
 
-float CloudApplyDensity(float noise, float density) {
-	noise *= density * 0.125;
-	noise *= (1.0 - 0.25 * wetness);
-	noise = noise / sqrt(noise * noise + 0.5);
-
-	return noise;
-}
-
-float CloudCombineDefault(float noiseBase, float noiseDetail, float noiseCoverage, float amount, float density) {
-	float noise = fmix(noiseBase, noiseDetail, 0.0476 * VC_DETAIL) * 21.0;
-
-	noise = fmix(noise - noiseCoverage, 21.0 - noiseCoverage * 2.5, 0.2 * wetness);
-	noise = max(noise - amount, 0.0);
-
-	noise = CloudApplyDensity(noise, density);
-
-	return noise;
-}
-
-float CloudSample(vec2 coord, vec2 wind, float sampleAltitude, float thickness, float amount, float density) {
-	coord *= 0.0025;
-
-	vec2 baseCoord = coord * 0.5 + wind * 2.0;
-	vec2 detailCoord = coord.xy * 10.0 - wind * 2.0;
-
-	float noiseBase = cloudSampleBase(baseCoord);
-	float noiseDetail = CloudSampleDetail(detailCoord, sampleAltitude, thickness);
-	float noiseCoverage = CloudCoverageDefault(sampleAltitude, amount);
-	      noiseCoverage += CloudVerticalCoverage(sampleAltitude, noiseBase);
-
-	float noise = CloudCombineDefault(noiseBase, noiseDetail, noiseCoverage, amount, density);
-	      noise *= CloudHeightDensity(sampleAltitude, noiseBase);
-
-	return noise;
-}
-
-float CloudSampleLowDetail(vec2 coord, vec2 wind, float sampleAltitude, float thickness, float amount, float density) {
-	coord *= 0.0025;
-
-	vec2 baseCoord = coord * 0.5 + wind * 2.0;
-
-	float noiseBase = cloudSampleBase(baseCoord);
-	float noiseCoverage = CloudCoverageDefault(sampleAltitude, amount);
-	      noiseCoverage += CloudVerticalCoverage(sampleAltitude, noiseBase);
-
-	float noise = CloudCombineDefault(noiseBase, 0.0, noiseCoverage, amount, density);
-	      noise *= CloudHeightDensity(sampleAltitude, noiseBase);
-
-	return noise;
-}
-
-float InvLerp(float v, float l, float h) {
-	return clamp((v - l) / (h - l), 0.0, 1.0);
-}
-
-void computeVolumetricClouds(inout vec4 vc, in vec3 atmosphereColor, float z, float dither, inout float currentDepth) {
-	//Total visibility
-	float visibility = caveFactor * int(0.56 < z);
-
-	#if MC_VERSION >= 11900
-	visibility *= 1.0 - darknessFactor;
-	#endif
-
-	visibility *= 1.0 - blindFactor;
-
-    if (visibility > 0.0) {
-		vec3 viewPos = ToView(vec3(texCoord, z));
-		vec3 nViewPos = normalize(viewPos);
-		vec3 worldPos0 = ToWorld(viewPos);
-		vec3 nWorldPos = normalize(worldPos0);
-        float lViewPos = length(viewPos);
-
-		#if defined VOXY
-		float vxZ = texture2D(vxDepthTexOpaque, texCoord).r;
-		vec4 vxScreenPos = vec4(texCoord, vxZ, 1.0);
-		vec4 vxViewPos = vxProjInv * (vxScreenPos * 2.0 - 1.0);
-		        vxViewPos /= vxViewPos.w;
-		float lVxViewPos = length(vxViewPos.xyz);
-		#endif
-
-		//Cloud parameters
-		float speed = VC_SPEED;
-		float amount = VC_AMOUNT;
-		float thickness = VC_THICKNESS;
-		float density = VC_DENSITY;
-		float detail = VC_DETAIL;
-		float height = VC_HEIGHT;
-        float scale = VC_SCALE;
-        float distance = VC_DISTANCE;
-
-		getDynamicWeather(speed, amount, thickness, density, detail, height, scale);
-
-        //Aurora influence
-        #ifdef AURORA_LIGHTING_INFLUENCE
-        //The index of geomagnetic activity. Determines the brightness of Aurora, its widespreadness across the sky and tilt factor
-        float kpIndex = abs(worldDay % 9 - worldDay % 4);
-              kpIndex = kpIndex - int(kpIndex == 1) + int(kpIndex > 7 && worldDay % 10 == 0);
-              kpIndex = min(max(kpIndex, 0) + isSnowy * 4, 9);
-        #ifdef AURORA_ALWAYS_VISIBLE
-              kpIndex = 7;
-        #endif
-
-        //Total visibility of aurora based on multiple factors
-        float auroraVisibility = pow6(moonVisibility) * (1.0 - wetness) * caveFactor;
-
-        //Aurora tends to get brighter and dimmer when plasma arrives or fades away
-        float pulse = 0.5 + 0.5 * sin(frameTimeCounter * 0.08 + sin(frameTimeCounter * 0.013) * 0.6);
-              pulse = smoothstep(0.15, 0.85, pulse);
-
-        float longPulse = sin(frameTimeCounter * 0.025 + sin(frameTimeCounter * 0.004) * 0.8);
-              longPulse = longPulse * (1.0 - 0.15 * abs(longPulse));
-
-        kpIndex *= 1.0 + longPulse * 0.25;
-        kpIndex /= 9.0;
-
-		//When aurora turns red
-		float redPhase = pow3(kpIndex) * (1.0 - pulse);
-
-        //Aurora distribution parameters
-        float westEast = clamp(1.0 - abs(nWorldPos.x * 0.05) + kpIndex * kpIndex, 0.0, 1.0); //Fade out aurora closer to the western/eastern horizons
-        float north = clamp(10.0 * kpIndex * kpIndex * kpIndex - nWorldPos.z, 0.0, 1.0); //Make aurora appear stronger in north when looking from the ground
-        float auroraDistanceFactor = clamp(1.0 - length(nWorldPos.xz) * 0.02, 0.0, 1.0); //Limit the max render distance
-
-        auroraVisibility *= kpIndex * (1.0 + max(longPulse * 0.5, 0.0));
-        auroraVisibility = min(auroraVisibility, 2.0) * AURORA_BRIGHTNESS * 10;
-        auroraVisibility *= auroraDistanceFactor * auroraDistanceFactor * north * westEast;
-
-        float colorMixer = 0.65 + pow3(kpIndex) * pulse * 0.1;
-        vec3 lowColor = vec3(0.45, 1.55 - redPhase * 0.5, 0.0);
-        vec3 upColor = vec3(0.95 + redPhase * 5.0, 0.10, 0.0);
-        vec3 auroraColor = fmix(lowColor, upColor, colorMixer);
-        #endif
-
-		//Ray marcher peramters
-        int maxsampleCount = 24;
-
-        float cloudBottom = height;
-        float cloudSpan = thickness * scale * 1.18;
-        float cloudTop = cloudBottom + cloudSpan;
-
-        float lowerPlane = (cloudBottom - cameraPosition.y) / nWorldPos.y;
-        float upperPlane = (cloudTop - cameraPosition.y) / nWorldPos.y;
-
-        float nearestPlane = max(min(lowerPlane, upperPlane), 0.0);
-        float farthestPlane = max(lowerPlane, upperPlane);
-
-        float maxDist = currentDepth;
-
-        if (farthestPlane > 0) {
-            float planeDifference = farthestPlane - nearestPlane;
-
-            float lengthScaling = abs(cameraPosition.y - (cloudTop + cloudBottom) * 0.5) / ((cloudTop - cloudBottom) * 0.5);
-                  lengthScaling = clamp((lengthScaling - 1.0) * thickness * 0.125, 0.0, 1.0);
-
-            float rayLength = thickness * scale / 2.0;
-                  rayLength /= (4.0 * nWorldPos.y * nWorldPos.y) * lengthScaling + 1.0;
-
-            vec3 rayIncrement = nWorldPos * rayLength;
-            int sampleCount = int(min(planeDifference / rayLength, maxsampleCount) + 4);
-
-            vec3 startPos = cameraPosition + nearestPlane * nWorldPos;
-            vec3 rayPos = startPos + rayIncrement * dither;
-            float sampleTotalLength = nearestPlane + rayLength * dither;
-
-            float time = (timeAngle + float(worldDay % 100 + 5)) * 1200.0;
-            vec2 wind = vec2(time * speed * 0.005, sin(time * speed * 0.1) * 0.01) * speed * 0.05;
-
-            float cloud = 0.0;
-            float cloudFaded = 0.0;
-            float cloudLighting = 0.0;
-			float ambientLighting = 0.0;
-
-            float VoL = dot(nViewPos, lightVec);
-
-            float halfVoL = fmix(abs(VoL) * 0.8, VoL, shadowFade) * 0.5 + 0.5;
-            float halfVoLSqr = halfVoL * halfVoL;
-            float scattering = pow8(halfVoL);
-
-            float distanceFade = 1.0;
-            float fadeStart = 32.0 / max(FOG_DENSITY, 0.5);
-            float fadeEnd = distance / max(FOG_DENSITY, 0.5);
-
-            float xzNormalizeFactor = 10.0 / max(abs(height - 72.0), 56.0);
-
-			vec3 worldLightVec = normalize(ToWorld(lightVec * 100000000.0));
-                 worldLightVec *= (4.0 - scattering * scattering * 2.0) * shadowFade;
-
-            for (int i = 0; i < sampleCount; i++, rayPos += rayIncrement, sampleTotalLength += rayLength) {
-                if (cloud > 0.99 || (lViewPos < sampleTotalLength && z < 1.0) || sampleTotalLength > distance * 32.0) break;
-
-				#ifdef VOXY
-				if ((lVxViewPos < sampleTotalLength && vxZ < 1.0)) break;
-				#endif
-
-                vec3 worldPos = rayPos - cameraPosition;
-				float lWorldPos = length(worldPos.xz);
-
-				//Indoor leak prevention
-				if (eyeBrightnessSmooth.y < 210.0 && cameraPosition.y > height - 50.0 && lWorldPos < shadowDistance) {
-					if (texture2DShadow(shadowtex1, ToShadow(worldPos)) <= 0.0) break;
-				}
-
-                float xzNormalizedDistance = length(rayPos.xz - cameraPosition.xz) * xzNormalizeFactor;
-                vec2 cloudCoord = rayPos.xz / scale;
-
-				float sampleAltitude = InvLerp(rayPos.y, cloudBottom, cloudTop);
-                float attenuation = step(cloudBottom, rayPos.y) * step(rayPos.y, cloudTop);
-
-                float noise = CloudSample(cloudCoord, wind, sampleAltitude, thickness, amount, density);
-                      noise *= attenuation * step(xzNormalizedDistance, fadeEnd);
-
-                if (noise <= 0.0001) continue;
-
-				float sampleAltitudeL = InvLerp(rayPos.y + worldLightVec.y, cloudBottom, cloudTop);
-                float attenuationL = step(cloudBottom, rayPos.y + worldLightVec.y) * step(rayPos.y + worldLightVec.y, cloudTop);
-
-                float lightingNoise = CloudSampleLowDetail(cloudCoord + worldLightVec.xy, wind, sampleAltitudeL, thickness, amount, density);
-                      lightingNoise *= attenuationL;
-
-				float powder = 1.0 - exp(-pow4(noise) * 0.75);
-				float lightTransmittance = exp(-lightingNoise * (4.0 - timeBrightness)) * (1.0 + scattering * scattering);
-				float sampleLighting1 = clamp(powder * lightTransmittance, 0.0, 1.0);
-                float sampleLighting2 = clamp(sampleAltitude * (2.0 + lightTransmittance * 2.0 - scattering * scattering), 0.0, 1.0);
-
-                cloudLighting = fmix(cloudLighting, sampleLighting1, noise * (1.0 - cloud * cloud));
-				ambientLighting = fmix(ambientLighting, sampleLighting2, noise * (1.0 - cloud * cloud));
-
-                float sampleFade = InvLerp(xzNormalizedDistance, fadeEnd, fadeStart);
-                distanceFade *= fmix(1.0, sampleFade, noise * (1.0 - cloud));
-
-                cloud = fmix(cloud, 1.0, noise);
-
-                cloudFaded = fmix(cloudFaded, 1.0, noise);
-
-                if (currentDepth == maxDist && cloud > 0.5) {
-                    currentDepth = sampleTotalLength;
+void computeVolumetricClouds(inout vec4 vc, in vec3 atmosphereColor, vec3 rayDir, float sceneDistance, float dither, inout vec2 cloudRange) {
+    float visibility = caveFactor * (1.0 - blindFactor);
+    #if MC_VERSION >= 11900
+          visibility *= 1.0 - darknessFactor;
+    #endif
+    if (visibility <= 0.0) return;
+
+    int abyssLayer = getAbyssLayer();
+    vec2 camOffsetXZ = getAbyssCameraOffsetXZ(abyssLayer);
+    float camY = getCameraPos().y;
+    float cloudTime = getAbyssCloudTime(worldDay);
+
+    AbyssCloudLayerState layers[NUM_ABYSS_CLOUD_LAYERS];
+    for (int i = 0; i < NUM_ABYSS_CLOUD_LAYERS; i++) {
+        layers[i] = prepareAbyssCloudLayer(i, abyssLayer, cloudTime);
+    }
+
+    #ifdef TAA
+    float samplePhase = mix(0.12, 0.88, clamp(dither, 0.0, 1.0));
+    #else
+    float samplePhase = mix(0.30, 0.70, clamp(dither, 0.0, 1.0));
+    #endif
+    vec3 skyFogColor = pow(atmosphereColor, vec3(2.2));
+
+    CloudLightingData lighting;
+    bool lightingReady = false;
+
+    vec3 totalScattering = vec3(0.0);
+    float totalTransmittance = 1.0;
+    float firstCloudDistance = VC_CLOUD_MAX_DISTANCE;
+    float lastCloudDistance = 0.0;
+    bool lookingDown = rayDir.y < 0.0;
+
+    for (int orderIdx = 0; orderIdx < NUM_ABYSS_CLOUD_LAYERS; orderIdx++) {
+        if (totalTransmittance < VC_MIN_TRANSMITTANCE) break;
+
+        int layerIdx = lookingDown ? orderIdx : (NUM_ABYSS_CLOUD_LAYERS - 1 - orderIdx);
+        AbyssCloudLayerState layer = layers[layerIdx];
+
+        float bottom = layer.cfg.height;
+        float top = bottom + layer.cfg.thickness;
+
+        float rayStart;
+        float rayEnd;
+        if (abs(rayDir.y) < 0.00001) {
+            if (camY < bottom || camY > top) continue;
+            rayStart = 0.0;
+            rayEnd = min(sceneDistance, VC_CLOUD_MAX_DISTANCE);
+        } else {
+            float tBottom = (bottom - camY) / rayDir.y;
+            float tTop = (top - camY) / rayDir.y;
+            rayStart = max(min(tBottom, tTop), 0.0);
+            rayEnd = min(max(tBottom, tTop), min(sceneDistance, VC_CLOUD_MAX_DISTANCE));
+        }
+        if (rayEnd <= rayStart) continue;
+
+        float cameraBodyHeight = (camY - bottom) / layer.bodyThickness;
+        float insideCloudLayer = smoothstep(0.0, 0.1, cameraBodyHeight) * (1.0 - smoothstep(0.9, 1.0, cameraBodyHeight));
+
+        float rayLength = rayEnd - rayStart;
+        float baseSourceStep = cloudSourceDepth / float(VC_CLOUD_STEPS);
+        float sourceStepAtBase = rayLength * layer.verticalScale / float(VC_CLOUD_STEPS);
+        float stepCoeff = 0.85 + clamp(sourceStepAtBase / baseSourceStep - 1.0, 0.0, 2.6) * 0.5;
+        float targetSteps = clamp(float(VC_CLOUD_STEPS * VC_STEP_SCALE) * stepCoeff, 12.0, float(VC_CLOUD_MAX_STEPS * VC_STEP_SCALE));
+        targetSteps = clamp(max(targetSteps, rayLength * insideCloudLayer / 16.0), 12.0, 256.0);
+        int steps = int(ceil(targetSteps));
+        float stepLength = rayLength / targetSteps;
+
+        float sourceRayLen = length(vec3(rayDir.x * layer.horizontalScale, rayDir.y * layer.verticalScale, rayDir.z * layer.horizontalScale));
+        float detailFootprint = stepLength * sourceRayLen * cloudSourceScale * VC_DETAIL_NOISE_SCALE;
+        float detailWeight = 1.0 - smoothstep(0.5, 2.0, detailFootprint);
+
+        float stratumStart = rayStart;
+        vec3 layerScattering = vec3(0.0);
+        float layerTransmittance = 1.0;
+
+        for (int i = 0; i < 256; i++) {
+            if (i >= steps || stratumStart >= rayEnd || layerTransmittance < VC_MIN_TRANSMITTANCE) break;
+            float stratumLength = min(stepLength, rayEnd - stratumStart);
+            float sampleDistance = stratumStart + stratumLength * samplePhase;
+            float distanceFade = 1.0 - smoothstep(VC_CLOUD_MAX_DISTANCE * 0.25, VC_CLOUD_MAX_DISTANCE, sampleDistance);
+            if (distanceFade == 0.0) break;
+
+            vec2 sampleRelXZ = camOffsetXZ + rayDir.xz * sampleDistance;
+            float sampleY = camY + rayDir.y * sampleDistance;
+            float centerMask;
+            vec2 coverageData = sampleAbyssCloudCoverage(sampleRelXZ, layer, centerMask);
+
+            if (centerMask > 0.0001) {
+                float density = getAbyssCloudShape(sampleRelXZ, sampleY, coverageData, centerMask, layer, detailWeight);
+                if (density > 0.0) {
+                    float stepTransmission = exp(-density * VC_SIGMA_T * stratumLength * sourceRayLen);
+                    float stepOpacity = (1.0 - stepTransmission) * distanceFade;
+                    if (stepOpacity > 0.0001) {
+                        if (firstCloudDistance == VC_CLOUD_MAX_DISTANCE) firstCloudDistance = sampleDistance;
+                        lastCloudDistance = max(lastCloudDistance, sampleDistance);
+                        if (!lightingReady) {
+                            lighting = CloudPrepareLighting(rayDir, atmosphereColor);
+                            lightingReady = true;
+                        }
+                        float selfTrans = calculateAbyssCloudTransmission(sampleRelXZ, sampleY, layer, lighting);
+                        float upperTrans = layerIdx > 0
+                            ? getAbyssCloudTransmittance(sampleRelXZ, sampleY, lighting.sunDirection, layers, layerIdx)
+                            : 1.0;
+                        vec3 sampleColor = CloudLighting(density, selfTrans * upperTrans, layer.cfg.density, lighting);
+                             sampleColor = mix(skyFogColor, sampleColor, exp(-pow2(sampleDistance * VC_SKY_FOG / 1800.0)));
+                        layerScattering += sampleColor * stepOpacity * layerTransmittance;
+                    }
+                    layerTransmittance *= 1.0 - stepOpacity;
                 }
             }
 
-            cloudFaded *= distanceFade;
-			if (cloudFaded < dither) {
-				currentDepth = maxDist;
-			}
+            stratumStart += stepLength;
+        }
 
-            //Final color calculations
-			vec3 nSkyColor = normalize(skyColor + 0.0001);
-            vec3 atmColor22 = pow(atmosphereColor, vec3(2.2));
-            vec3 cloudAmbientColor = fmix(atmColor22, atmColor22 * mix(vec3(1.0), nSkyColor * 0.5, isSpecificBiome), timeBrightnessSqrt) * (0.75 + scattering * 0.25 - wetness * 0.5);
-
-            vec3 cloudLightColor = fmix(lightCol, lightCol * nSkyColor * 2.0, timeBrightnessSqrt);
-                 cloudLightColor *= 0.125 + cloudLighting * ((0.475 + 0.4 * shadowFade + moonVisibility * 0.4) + scattering * 1.825);
-				 cloudLightColor = fmix(cloudAmbientColor, cloudLightColor, fmix(0.5 + cloudLighting, 1.0, scattering));
-                //Aurora influence
-                #ifdef AURORA_LIGHTING_INFLUENCE
-                 cloudLightColor *= 1.0 + auroraColor * auroraVisibility * 2.0;
-                 cloudLightColor /= 1.0 + auroraVisibility;
-                #endif
-			vec3 cloudColor = fmix(cloudAmbientColor, cloudLightColor, ambientLighting) * fmix(vec3(1.0), biomeColor, isSpecificBiome * sunVisibility);
-
-            float opacity = clamp(fmix(VC_OPACITY * (1.0 - wetness * 0.25), 1.0, (max(0.0, cameraPosition.y - thickness * 10.0) / height)), 0.0, 1.0);
-
-            #if MC_VERSION >= 12104
-            opacity = fmix(opacity, opacity * 0.5, isPaleGarden);
-            #endif
-
-            cloudFaded = pow(max(cloudFaded, 0.0), 1.82) * opacity;
-            vc = vec4(cloudColor, cloudFaded * visibility);
+        if (layerTransmittance < 0.9999) {
+            float layerAlpha = clamp((1.0 - layerTransmittance) / (1.0 - VC_MIN_TRANSMITTANCE), 0.0, 1.0) * layer.cfg.opacity;
+            vec3 layerColor = layerScattering / max(1.0 - layerTransmittance, 0.0001);
+            totalScattering += layerColor * layerAlpha * totalTransmittance;
+            totalTransmittance *= 1.0 - layerAlpha;
         }
     }
+
+    float opacity = clamp(1.0 - totalTransmittance, 0.0, 1.0) * visibility;
+    vc.a = clamp(opacity, 0.0, 1.0);
+    vc.rgb = totalScattering / max(1.0 - totalTransmittance, 0.0001);
+    cloudRange = vec2(firstCloudDistance, lastCloudDistance);
 }
+
+void computeVolumetricClouds(inout vec4 vc, in vec3 atmosphereColor, vec2 coord, float z0, float dither, inout vec2 cloudRange) {
+    float sceneDistance = VC_CLOUD_MAX_DISTANCE;
+    if (z0 < 0.999999) sceneDistance = min(sceneDistance, length(ToView(vec3(coord, z0))));
+    #ifdef VOXY
+    float vxZ = min(texture2D(vxDepthTexOpaque, coord).r, texture2D(vxDepthTexTrans, coord).r);
+    if (vxZ < 0.999999) {
+        vec4 vxViewPos = vxProjInv * vec4(coord * 2.0 - 1.0, vxZ * 2.0 - 1.0, 1.0);
+        sceneDistance = min(sceneDistance, length(vxViewPos.xyz / vxViewPos.w));
+    }
+    #endif
+
+    computeVolumetricClouds(vc, atmosphereColor, normalize(mat3(gbufferModelViewInverse) * normalize(ToView(vec3(coord, 1.0)))), sceneDistance, dither, cloudRange);
+}
+
 #endif

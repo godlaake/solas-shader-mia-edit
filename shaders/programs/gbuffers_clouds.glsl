@@ -13,6 +13,7 @@ in vec2 texCoord;
 // Uniforms //
 uniform int isEyeInWater;
 
+uniform float frameTimeCounter;
 uniform float cloudHeight;
 uniform float wetness;
 uniform float shadowFade;
@@ -30,6 +31,8 @@ uniform sampler2D gtexture;
 uniform mat4 gbufferProjectionInverse;
 uniform mat4 gbufferModelView;
 uniform mat4 gbufferModelViewInverse;
+
+#include "/lib/abyss/abyssUtils.glsl"
 
 // Global Variables //
 #if defined OVERWORLD

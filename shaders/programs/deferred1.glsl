@@ -46,7 +46,10 @@ uniform vec3 fogColor;
 #endif
 
 #ifdef VOLUMETRIC_CLOUDS
-uniform vec4 lightningBoltPosition;
+#ifndef CLOUD_PASS
+uniform sampler2D colortex8;
+uniform sampler2D colortex9;
+#endif
 #endif
 
 #if defined VOXY || defined PBR || defined GENERATED_SPECULAR
@@ -79,11 +82,6 @@ uniform sampler2D colortex5;
 uniform sampler2D depthtex2;
 #endif
 
-#if defined VOLUMETRIC_CLOUDS
-uniform sampler2D shadowtex1;
-uniform mat4 shadowModelView, shadowProjection;
-#endif
-
 uniform mat4 gbufferModelView;
 uniform mat4 gbufferModelViewInverse;
 uniform mat4 gbufferProjection;
@@ -93,6 +91,7 @@ uniform mat4 gbufferProjectionInverse;
 uniform mat4 vxProj, vxProjInv, vxModelViewInv;
 #endif
 
+#ifndef CLOUD_PASS
 // Pipeline Options //
 const bool colortex4Clear = false;
 const bool colortex5Clear = false;
@@ -100,6 +99,9 @@ const bool colortex5Clear = false;
 const bool colortex0MipmapEnabled = true;
 const bool colortex6MipmapEnabled = true;
 #endif
+#endif
+
+#include "/lib/abyss/abyssUtils.glsl"
 
 // Global Variables //
 #if defined OVERWORLD
@@ -150,10 +152,11 @@ vec3 ToWorldVoxy(vec3 viewPos) {
 #endif
 
 #if defined VOLUMETRIC_CLOUDS
-#include "/lib/atmosphere/spaceConversion.glsl"
-#include "/lib/util/ToShadow.glsl"
-#include "/lib/lighting/lightning.glsl"
+#ifdef CLOUD_PASS
+#include "/lib/lighting/cloudShadows.glsl"
 #include "/lib/atmosphere/volumetricClouds.glsl"
+#endif
+#include "/lib/atmosphere/volumetricResolution.glsl"
 #endif
 
 #include "/lib/atmosphere/skyEffects.glsl"
@@ -169,6 +172,35 @@ vec3 ToWorldVoxy(vec3 viewPos) {
 #endif
 
 // Main //
+#ifdef CLOUD_PASS
+void main() {
+	#ifdef VOLUMETRIC_CLOUDS
+		ivec2 pixel = clamp(getVolumetricPixel(), ivec2(0), textureSize(depthtex0, 0) - 1);
+		vec2 coord = (vec2(pixel) + 0.5) / vec2(textureSize(depthtex0, 0));
+		float z0 = texelFetch(depthtex0, pixel, 0).r;
+		vec3 viewPos = ToView(vec3(coord, z0));
+		float atmosphereHardMixFactor = 0.0;
+		vec3 atmosphereColor = getAtmosphere(viewPos, ToWorld(viewPos), atmosphereHardMixFactor);
+		vec4 vc = vec4(0.0);
+		vec2 cloudRange = vec2(VC_DISTANCE);
+
+		float blueNoiseDither = texture2D(noisetex, gl_FragCoord.xy / 512.0).b;
+		#ifdef TAA
+			blueNoiseDither = fract(blueNoiseDither + 1.61803398875 * mod(float(frameCounter), 3600.0));
+		#endif
+
+		computeVolumetricClouds(vc, atmosphereColor, coord, z0, blueNoiseDither, cloudRange);
+
+		/* RENDERTARGETS: 8,9 */
+		gl_FragData[0] = vec4(vc.rgb * vc.a, vc.a);
+		gl_FragData[1].rg = cloudRange * vc.a;
+	#else
+		/* RENDERTARGETS: 8,9 */
+		gl_FragData[0] = vec4(0.0);
+		gl_FragData[1] = vec4(0.0);
+	#endif
+}
+#else
 void main() {
 	vec3 color = texture2D(colortex0, texCoord).rgb;
 
@@ -200,8 +232,8 @@ void main() {
 
 	//Volumetric Clouds
 	vec4 vc = vec4(0.0);
-
-	float cloudDepth = 2.0 * far;
+	vec2 cloudRange = vec2(VC_DISTANCE);
+	float cloudDepth = 1.0;
 
 	float blueNoiseDither = texture2D(noisetex, gl_FragCoord.xy / 512.0).b;
 
@@ -210,10 +242,30 @@ void main() {
 	#endif
 
 	#ifdef VOLUMETRIC_CLOUDS
-		computeVolumetricClouds(vc, atmosphereColor, z0, blueNoiseDither, cloudDepth);
+		vec2 cloudRangeSum = vec2(0.0);
+
+		#if VOLUMETRICS_RESOLUTION == 1
+			vc = texelFetch(colortex8, ivec2(gl_FragCoord.xy), 0);
+			cloudRangeSum = texelFetch(colortex9, ivec2(gl_FragCoord.xy), 0).rg;
+		#else
+			ivec2 cloudCell;
+			vec4 cloudWeights = getVolumetricTapWeights(ivec2(gl_FragCoord.xy), z0, VC_CLOUD_MAX_DISTANCE, false, cloudCell);
+
+			for (int i = 0; i < 4; i++) {
+				vc += texelFetch(colortex8, getVolumetricTapCell(cloudCell, i), 0) * cloudWeights[i];
+				cloudRangeSum += texelFetch(colortex9, getVolumetricTapCell(cloudCell, i), 0).rg * cloudWeights[i];
+			}
+		#endif
+
+		if (vc.a > 0.0001) {
+			vc.rgb /= vc.a;
+			cloudRange = cloudRangeSum / vc.a;
+		} else {
+			vc = vec4(0.0);
+		}
 	#endif
 
-	float occlusion = pow4(vc.a);
+	float occlusion = vc.a;
 	float auroraOcclusion = 0.0;
 
 	#ifdef AURORA
@@ -390,11 +442,10 @@ void main() {
 
 	//Volumetric Clouds
 	#if defined VOLUMETRIC_CLOUDS
-		vc.rgb = pow(vc.rgb, vec3(1.0 / 2.2));
-		vc.rgb = mix(vc.rgb, atmosphereColor, 0.4);
+		vc.rgb = pow(max(vc.rgb, vec3(0.0)), vec3(1.0 / 2.2));
 
 		float farPlane = far + vxRenderDistance;
-		cloudDepth /= (2.0 * farPlane);
+		cloudDepth = min(cloudRange.x, 2.0 * farPlane) / (2.0 * farPlane);
 
 		#if defined MODDED_FOG && defined OVERWORLD // Fog the clouds like the sky
 		vc.rgb = fmix(vc.rgb, fogColor, getModdedFogStrength());
@@ -415,6 +466,7 @@ void main() {
 	gl_FragData[1].rgb = pow(color.rgb, vec3(0.125)) * 0.5;
 	gl_FragData[2].r = cloudDepth;
 }
+#endif
 #endif
 
 //**//**//**//**//**//**//**//**//**//**//**//**//**//**//

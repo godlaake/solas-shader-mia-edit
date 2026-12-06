@@ -1,257 +1,313 @@
-bool isRayMarcherHit(float currentDist, float maxDist, float linearZ0, float linearZ1, vec3 translucent) {
-	bool isMaxReached = currentDist >= maxDist;
-	bool opaqueReached = currentDist > linearZ1;
-	bool solidTransparentReached = currentDist > linearZ0 && translucent == vec3(0.0);
-	
-	return isMaxReached || opaqueReached || solidTransparentReached;
-}
+#if defined VL || (defined LPV_FOG && defined VX_SUPPORT)
+
+#if VOLUMETRICS_RESOLUTION == 1
+#if defined VC_SHADOWS && defined VOLUMETRIC_CLOUDS
+#define VL_STEPS (VL_SAMPLES + 4)
+#else
+#define VL_STEPS VL_SAMPLES
+#endif
+#else
+#define VL_STEPS (VL_SAMPLES * 2)
+#endif
 
 #ifdef VL
-float texture2DShadow(sampler2D shadowtex, vec3 shadowPos) {
-    float shadow = texture2D(shadowtex, shadowPos.xy).r;
-
-    return clamp((shadow - shadowPos.z) * 65536.0, 0.0, 1.0);
+float hgPhase(float cosTheta, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.0001), 1.5);
 }
 
-void calculateVLParameters(inout float intensity, inout float distanceFactor, inout float samplePersistence, in float VoU, in float VoL) {
-    float VoLPositive = VoL * 0.5 + 0.5;
-    float VoUPositive = VoU * 0.5 + 0.5;
-    float VoLClamped = clamp(VoL, 0.0, 1.0);
-    float VoUClamped = clamp(VoU, 0.0, 1.0);
+vec3 getVolumetricShadowPosition(vec3 shadowRayStart, vec3 shadowRayDirection, float sampleDistance) {
+    vec3 shadowPos = shadowRayStart + shadowRayDirection * sampleDistance;
+    float dist = length(shadowPos.xy);
+    float distortion = dist * shadowMapBias + (1.0 - shadowMapBias);
 
-    float timeIntensityFactor = fmix(VL_NIGHT * 2.0, fmix(VL_MORNING_EVENING, VL_DAY, timeBrightness), sunVisibility);
+    shadowPos.xy /= distortion;
+    shadowPos.z *= 0.2;
+    shadowPos = shadowPos * 0.5 + 0.5;
+    shadowPos.z += 0.0512 / shadowMapResolution;
 
-    float averageDepth = 0.0;
-	for (float i = 0.1; i < 1.0; i += 0.1) {
-		float depthSample = texelFetch(depthtex0, ivec2(viewWidth * i * 0.55, viewHeight * 0.65), 0).r;
-			  depthSample = pow4(depthSample) * float(depthSample > 0.05);
-		averageDepth += depthSample * 0.1;
-	}
-    float closedSpaceFactor = 1.0 - min(1.0, pow8(eBS) * 0.5 + averageDepth * (0.7 - eBS * eBS * 0.35));
+    return shadowPos;
+}
 
-    intensity = fmix((VoLClamped * VoLClamped * VL_STRENGTH_RATIO + (1.0 - VL_STRENGTH_RATIO)) * (1.0 - timeBrightness), 1.0 + sunVisibility, wetness);
-    intensity += pow(VoLClamped, 1.5) * timeBrightness;
-    intensity *= 1.0 + pow8(VoLClamped) * (2.0 + pow16(VoLClamped) * 3.0);
-    intensity *= timeIntensityFactor * (1.0 + closedSpaceFactor);
-
-    #ifdef VC_SHADOWS
-    intensity = fmix(intensity, 1.0, clamp((cameraPosition.y - VC_HEIGHT) * 0.01, 0.0, 1.0));
-    intensity = intensity * float(isEyeInWater == 0) + float(isEyeInWater == 1) * (1.0 + VoLClamped * VoLClamped * 2.0) * (0.25 + sunVisibility * 1.75);
+#ifdef VL_SCREEN_OCCLUSION
+#ifdef TAA
+#include "/lib/antialiasing/jitterPattern.glsl"
+#endif
+vec2 volumetricJitterUV() {
+    #ifdef TAA
+    return jitterOffsets8[0] * 0.5 / vec2(textureSize(depthtex0, 0));
     #else
-    intensity *= fmix(pow4(1.0 - VoUClamped), 0.125 + timeBrightness * 0.5, float(isEyeInWater == 1));
+    return vec2(0.0);
     #endif
-
-    intensity *= VL_STRENGTH * shadowFade * caveFactor;
-    samplePersistence *= 1.0 - closedSpaceFactor * 0.35 - float(isEyeInWater == 1) * 0.25 - wetness * 0.25;
-    distanceFactor = float(isEyeInWater) * 5.0 + closedSpaceFactor * 2.0;
+}
+float volumetricScreenVisibility(vec3 position, vec3 direction) {
+    vec3 start = (gbufferModelView * vec4(position, 1.0)).xyz;
+    vec3 ray = mat3(gbufferModelView) * direction;
+    bool front = false;
+    for (int i = 0; i < 6; i++) {
+        float t = float(i + 1) / 6.0;
+        vec3 p = start + ray * (0.25 + t * t * shadowDistance * 2.0);
+        vec4 clip = gbufferProjection * vec4(p, 1.0);
+        if (clip.w <= 0.0) break;
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5 + volumetricJitterUV();
+        if (any(lessThanEqual(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
+        float d = texture2D(depthtex0, uv).r;
+        if (d <= 0.56) { front = false; continue; }
+        vec3 surface;
+        if (d < 1.0) {
+            surface = ToView(vec3(uv - volumetricJitterUV(), d));
+        } else {
+            #ifdef VOXY
+            float vxD = texture2D(vxDepthTexOpaque, uv).r;
+            if (vxD >= 1.0) { front = true; continue; }
+            vec4 vxS = vxProjInv * vec4((uv - volumetricJitterUV()) * 2.0 - 1.0, vxD * 2.0 - 1.0, 1.0);
+            surface = vxS.xyz / vxS.w;
+            #else
+            front = true;
+            continue;
+            #endif
+        }
+        float behind = surface.z - p.z;
+        if (behind < -0.05) front = true;
+        else if (front && behind < max(0.5, -p.z * 0.025)) return 0.0;
+    }
+    return 1.0;
 }
 #endif
 
-void computeVolumetricLight(inout vec3 vl, in vec3 translucent, in float dither) {
-	//Depths
-	float z0 = texture2D(depthtex0, texCoord).r;
+float getVolumetricShadow(vec3 shadowPos) {
+    if (shadowPos.x <= 0.0 || shadowPos.x >= 1.0 || shadowPos.y <= 0.0 || shadowPos.y >= 1.0 || shadowPos.z <= 0.0 || shadowPos.z >= 1.0) return 0.0;
+    return clamp((texture2D(shadowtex0, shadowPos.xy).r - shadowPos.z) * 65536.0, 0.0, 1.0);
+}
 
-    float totalVisibility = float(z0 > 0.56) * float(isEyeInWater != 2);
-
-	#if MC_VERSION >= 11900
-	totalVisibility *= 1.0 - darknessFactor;
-	#endif
-
-	totalVisibility *= 1.0 - blindFactor;
-
-    if (totalVisibility <= 0.0) return;
-
-	float z1 = texture2D(depthtex1, texCoord).r;
-	float linearZ0 = getLinearDepth(z0, gbufferProjectionInverse);
-	float linearZ1 = getLinearDepth(z1, gbufferProjectionInverse);
-
-    #if defined VOXY
-    float VXz0 = texture(vxDepthTexOpaque, texCoord).r;
-    float VXz1 = texture(vxDepthTexTrans, texCoord).r;
-    float VXlinearZ0 = getLinearDepth(VXz0, vxProjInv);
-    float VXlinearZ1 = getLinearDepth(VXz1, vxProjInv);
-
-    linearZ0 = min(linearZ0, VXlinearZ0);
-    linearZ1 = min(linearZ1, VXlinearZ1);
+float getUnderwaterVolumetricShadow(vec3 shadowPos, float allVisibility) {
+    if (any(lessThanEqual(shadowPos, vec3(0.0))) || any(greaterThanEqual(shadowPos, vec3(1.0)))) return 0.0;
+    if (allVisibility >= 0.999) return allVisibility;
+    float opaqueVisibility = clamp((texture2D(shadowtex1, shadowPos.xy).r - shadowPos.z) * 65536.0, 0.0, 1.0);
+    float transmission = 0.75;
+    #if defined SHADOW_COLOR && defined WATER_CAUSTICS
+    if (opaqueVisibility > allVisibility) {
+        vec3 transmitted = texture2D(shadowcolor0, shadowPos.xy).rgb;
+        transmission = clamp(0.20 + maxOf(transmitted) * 0.85, 0.20, 1.35);
+    }
     #endif
+    return allVisibility + max(opaqueVisibility - allVisibility, 0.0) * transmission;
+}
+#endif
 
-	//Positions & Common variables
-	vec3 viewPos = ToView(vec3(texCoord.xy, z1));
-    vec3 worldPos = ToWorld(viewPos);
-	vec3 nViewPos = normalize(viewPos);
-	vec3 nWorldPos = normalize(worldPos);
-	     nWorldPos /= -nViewPos.z;
-
-    float lViewPos = length(viewPos);
-
-    #ifdef VC_SHADOWS
-	vec3 worldLightVec = mat3(gbufferModelViewInverse) * lightVec;
+vec4 computeVolumetricLight(vec2 coord, float depth, float dither) {
+    float visibility = 1.0 - blindFactor;
+    #if MC_VERSION >= 11900
+          visibility *= 1.0 - darknessFactor;
     #endif
+    if (visibility <= 0.001) return vec4(0.0, 0.0, 0.0, 1.0);
 
-    float VoL = dot(nViewPos, lightVec);
-    float VoU = dot(nViewPos, upVec);
+    vec3 nViewPos = normalize(ToView(vec3(coord, 1.0)));
+    vec3 nWorldPos = normalize(mat3(gbufferModelViewInverse) * nViewPos);
+    bool isSky = depth >= 0.999999;
+    float sceneDistance = isSky ? 1.0e10 : length(ToView(vec3(coord, depth)));
+    #ifdef VOXY
+    float vxZ = min(texture2D(vxDepthTexOpaque, coord).r, texture2D(vxDepthTexTrans, coord).r);
+    if (vxZ < 0.999999) {
+        isSky = false;
+        vec4 vxViewPos = vxProjInv * vec4(coord * 2.0 - 1.0, vxZ * 2.0 - 1.0, 1.0);
+        sceneDistance = min(sceneDistance, length(vxViewPos.xyz / vxViewPos.w));
+    }
+    #endif
+    if (sceneDistance <= 0.01) return vec4(0.0, 0.0, 0.0, 1.0);
 
-    //Volumetric Lighting Variables
-    float vlIntensity = 0.0;
+    #if defined LPV_FOG && defined VX_SUPPORT
+    vec3 voxelHalfSize = voxelVolumeSize * 0.5;
+    vec3 voxelExit = (voxelHalfSize - sign(nWorldPos) * fract(cameraPosition)) / max(abs(nWorldPos), vec3(0.0001));
+    float voxelMaxDistance = max(minOf(voxelExit), 0.0);
+    float fogRatio = exp2(log2(voxelMaxDistance + 1.0) / VL_STEPS);
+    float fogSegmentStart = 0.0;
+    float fogSegmentEnd = 0.0;
+    vec3 scatteredFog = vec3(0.0);
+    float fogTransmittance = 1.0;
+    float lpvFogIntensity = LPV_FOG_STRENGTH * mix(1.0, clamp(3.0 - eBS * sqrt(timeBrightness) - caveFactor * 2.0 + wetness * eBS, 0.75, 2.0), closedSpaceFactor);
+    #endif
 
     #ifdef VL
-    float vlSamplePersistence = 1.0; //Expected range: 0.1 - 1.0. Defines the VL's falloff. Lower values make VL stronger
-    float vlDistanceFactor = 0.0; //Expected range: 0.0 - 10.0. Limits VL's maximum distance. Higher values decrease maxDist
+    vec3 worldLightVec = normalize(mat3(gbufferModelViewInverse) * lightVec);
+    float cosTheta = dot(nViewPos, lightVec);
+    float forwardLobe = hgPhase(cosTheta, 0.62);
+    float broadLobe = 0.45 + 0.55 * hgPhase(cosTheta, 0.18);
+    float vlPhase = min(mix(broadLobe, forwardLobe, 0.45 * (0.4 + 0.6 * VL_STRENGTH_RATIO)), 4.5);
 
-    calculateVLParameters(vlIntensity, vlDistanceFactor, vlSamplePersistence, VoU, VoL);
+    bool underwater = isEyeInWater == 1;
+    float timeScale = fmix(VL_NIGHT * 0.35, fmix(VL_MORNING_EVENING, VL_DAY, timeBrightness), sunVisibility);
+    vec3 nSkyColor = normalize(skyColor + vec3(0.000001)) * fmix(vec3(1.0), biomeColor, sunVisibility * isSpecificBiome);
+    vec3 fogSunColor = fmix(lightCol, nSkyColor, timeBrightness * 0.30) * (VL_STRENGTH * shadowFade * timeScale * vlPhase * (1.0 + closedSpaceFactor * 0.50) * caveFactor * 0.95);
+    vec3 fogAmbientColor = ambientCol * (0.16 + 0.14 * timeBrightness) * (0.45 + 0.55 * caveFactor);
+    float baseFogDensity = 0.00095 * (0.45 + FOG_DENSITY * 1.1) * (1.0 + wetness * 0.85);
 
-    vec3 nSkyColor = normalize(skyColor + 0.000001) * fmix(vec3(1.0), biomeColor, sunVisibility * isSpecificBiome);
-    vec3 vlCol = fmix(lightCol, nSkyColor, timeBrightness * 0.75) * 0.1;
+    if (underwater) {
+        float waterPhase = 0.55 + 0.95 * pow4(max(cosTheta, 0.0));
+        float waterIntensity = VL_STRENGTH * shadowFade * mix(VL_NIGHT * 0.18, mix(VL_MORNING_EVENING, VL_DAY, timeBrightness), sunVisibility);
+        fogSunColor = lightCol * vec3(0.35, 0.78, 1.0) * (waterIntensity * waterPhase * 0.35);
+        fogAmbientColor = vec3(0.0);
+        baseFogDensity = 0.055;
+    }
+
+    bool doVolumetricFog = baseFogDensity > 0.00001 && (maxOf(fogSunColor) > 0.0001 || maxOf(fogAmbientColor) > 0.0001);
+
+    #if !defined LPV_FOG || !defined VX_SUPPORT
+    if (!doVolumetricFog) return vec4(0.0, 0.0, 0.0, 1.0);
     #endif
 
-    //LPV Fog Variables
-    float lpvFogIntensity = LPV_FOG_STRENGTH * (2.0 - float(isEyeInWater == 1) * 1.0);
-    #ifdef OVERWORLD
-          lpvFogIntensity *= (3.0 - eBS * timeBrightnessSqrt - caveFactor * 2.0 + 2.0 * wetness * eBS);
+    #if defined VC_SHADOWS && defined VOLUMETRIC_CLOUDS
+    float vlMaxDistance = underwater ? min(float(shadowDistance), 64.0) : max(float(shadowDistance), 640.0);
+    int abyssLayer = getAbyssLayer();
+    vec2 camOffsetXZ = getAbyssCameraOffsetXZ(abyssLayer);
+    float camY = getCameraPos().y;
+    float cloudTime = getAbyssCloudTime(worldDay);
+    AbyssCloudLayerState cloudLayers[NUM_ABYSS_CLOUD_LAYERS];
+    for (int c = 0; c < NUM_ABYSS_CLOUD_LAYERS; c++) {
+        cloudLayers[c] = prepareAbyssCloudLayer(c, abyssLayer, cloudTime);
+    }
+    float topCloudHeight = cloudLayers[0].shadowHeight;
+    #else
+    float vlMaxDistance = underwater ? min(float(shadowDistance), 64.0) : float(shadowDistance);
+    float camY = getCameraPos().y;
+    float topCloudHeight = FOG_HEIGHT + 128.0;
     #endif
 
-    if (totalVisibility > 0.0) {
-        //Crepuscular rays parameters
-        #if defined VC_SHADOWS && defined VL
-        float speed = VC_SPEED;
-        float amount = VC_AMOUNT;
-        float thickness = VC_THICKNESS;
-        float density = VC_DENSITY;
-        float height = VC_HEIGHT;
-        float scale = VC_SCALE;
+    float vlRatio = exp2(log2(vlMaxDistance + 1.0) / VL_STEPS);
+    float vlSegmentStart = 0.0;
+    float vlSegmentEnd = 0.0;
+    float vlTransmittance = 1.0;
+    vec3 scatteredLight = vec3(0.0);
 
-        getDynamicWeather(speed, amount, thickness, density, height, scale);
+    vec3 shadowRayStart = diagonal3(shadowProjection) * shadowModelView[3].xyz + shadowProjection[3].xyz;
+    vec3 shadowRayDirection = diagonal3(shadowProjection) * (mat3(shadowModelView) * nWorldPos);
+    #endif
 
-        float cloudTop = height + thickness * scale * 1.18;
-
-        float time = (timeAngle + float(worldDay % 100 + 5)) * 1200.0;
-        vec2 wind = vec2(time * speed * 0.005, sin(time * speed * 0.1) * 0.01) * speed * 0.05;
-        #endif
-
-        //Ray marcher parameters
-        int sampleCount = VL_SAMPLES;
-        #ifdef OVERWORLD
-            sampleCount += int(sunVisibility * (4 - dfade * 3 + wetness * 3));
-        #endif
-
-        float maxDist = shadowDistance;
-        #ifdef VC_SHADOWS
-            maxDist += 128.0 + sunVisibility * (256.0 - dfade * 256.0) + wetness * 128.0;
-        #endif
+    for (int i = 0; i < VL_STEPS; i++) {
+        float sampleJitter = clamp(fract(dither + float(i) * 0.61803398875), 0.05, 0.95);
 
         #ifdef VL
-            maxDist /= 1.0 + vlDistanceFactor;
-        #endif
+        vlSegmentEnd = (vlSegmentEnd + 1.0) * vlRatio - 1.0;
+        float vlEnd = min(vlSegmentEnd, sceneDistance);
+        float vlStepLength = max(vlEnd - vlSegmentStart, 0.0);
 
-        float doShadowColor = 1.0;
-        #ifdef OVERWORLD
-            doShadowColor -= wetness;
-        #endif
+        if (doVolumetricFog && vlStepLength > 0.0) {
+            float sampleDistance = mix(vlSegmentStart, vlEnd, sampleJitter);
+            vec3 sampleWorldPos = nWorldPos * sampleDistance;
+            float sampleY = camY + sampleWorldPos.y;
 
-        //Ray marching
-        float currentDist = exp2(dither);
+            float localDensity = baseFogDensity;
+            if (!underwater) {
+                float heightAtten = exp(-max(sampleY - topCloudHeight, 0.0) * 0.008);
+                float abyssDepthBoost = 1.0 + clamp((topCloudHeight - sampleY) * 0.0008, 0.0, 0.75);
+                localDensity *= heightAtten * abyssDepthBoost;
+            }
 
-        for (int i = 0; i < sampleCount; i++, currentDist *= 2.0) {
-            if (isRayMarcherHit(currentDist, maxDist, linearZ0, linearZ1, translucent)) break;
+            if (localDensity > 0.00001) {
+                float vlStepTransmittance = exp(-localDensity * vlStepLength);
+                float vlStepWeight = vlTransmittance * (1.0 - vlStepTransmittance);
+                vlTransmittance *= vlStepTransmittance;
 
-            vec3 sampleWorldPos = nWorldPos * currentDist;
-            float lWorldPos = length(sampleWorldPos);
+                float shadowDistanceFade = maxOf(abs(sampleWorldPos) / vec3(shadowDistance, shadowDistance + 64.0, shadowDistance));
+                shadowDistanceFade = 1.0 - smoothstep(0.75, 1.0, shadowDistanceFade);
 
-            if (lWorldPos > maxDist) break;
+                float terrainVis = underwater ? 0.0 : 1.0;
+                #if defined SHADOW_COLOR && defined VL_COLOR_SHADOWS
+                vec3 coloredLight = vec3(0.0);
+                #endif
 
-            float currentSampleIntensityLPV = currentDist / maxDist / sampleCount;
-            float currentSampleIntensityVL = currentDist / maxDist / sampleCount;
-            #ifdef VL
-                  currentSampleIntensityVL = pow(currentSampleIntensityVL, vlSamplePersistence);
-            #endif
+                if (shadowDistanceFade > 0.001) {
+                    vec3 shadowPos = getVolumetricShadowPosition(shadowRayStart, shadowRayDirection, sampleDistance);
+                    float smVis = getVolumetricShadow(shadowPos);
+                    if (underwater) {
+                        smVis = getUnderwaterVolumetricShadow(shadowPos, smVis);
+                        terrainVis = smVis * shadowDistanceFade;
+                    } else {
+                        terrainVis = mix(1.0, smVis, shadowDistanceFade);
+                    }
 
-            vec3 rayPos = sampleWorldPos + cameraPosition;
-
-            //Volumetric lighting
-            vec3 vlSample = vec3(0.0);
-
-            #ifdef VL
-            if (vlIntensity > 0.0) {
-                vec3 shadowCol = vec3(0.0);
-                float shadow0 = 1.0;
-                float shadow1 = 0.0;
-
-                vec3 sampleShadowPos = ToShadow(sampleWorldPos);
-                if (length(sampleShadowPos.xy * 2.0 - 1.0) < 1.0) {
-                    shadow0 = texture2DShadow(shadowtex0, sampleShadowPos);
-
-                    #ifdef SHADOW_COLOR
-                    if (shadow0 < 1.0 && doShadowColor > 0.9) {
-                        shadow1 = texture2DShadow(shadowtex1, sampleShadowPos);
-                        if (shadow1 > 0.0) {
-                            shadowCol = texture2D(shadowcolor0, sampleShadowPos.xy).rgb;
+                    #if defined SHADOW_COLOR && defined VL_COLOR_SHADOWS
+                    if (!underwater && smVis < 1.0 && wetness < 0.5 && shadowPos.x > 0.0 && shadowPos.x < 1.0 && shadowPos.y > 0.0 && shadowPos.y < 1.0 && shadowPos.z > 0.0 && shadowPos.z < 1.0) {
+                        float translucentDepth = texture2D(shadowtex1, shadowPos.xy).r;
+                        if (translucentDepth > shadowPos.z) {
+                            vec3 shadowColor = texture2D(shadowcolor0, shadowPos.xy).rgb;
+                            coloredLight += shadowColor * shadowColor * (VL_STRENGTH * shadowFade * timeScale * 0.35 * (1.0 - smVis) * shadowDistanceFade * (1.0 - wetness));
                         }
                     }
                     #endif
-                    float lShadowCol = min(1.0, length(shadowCol * shadowCol));
-                    vlSample = clamp(shadow1 * (1.0 - shadow0) * doShadowColor * shadowCol * shadowCol * mix(vec3(0.25), waterColor * lShadowCol, float(isEyeInWater == 1)) + shadow0 * vlCol * float(isEyeInWater == 0), 0.0, 1.0);
                 }
 
-                //Crepuscular rays
-                #ifdef VC_SHADOWS
-                if (rayPos.y < cloudTop) {
-                     vec3 cloudShadowPos = rayPos + (worldLightVec / max(abs(worldLightVec.y), 0.05)) * max(cloudTop - rayPos.y, 0.0);
-
-                    float noise = 0.0;
-                    getCloudShadow(cloudShadowPos.xz / scale, wind, amount, density, noise);
-                    vlSample *= noise;
+                float cloudVis = 1.0;
+                #if defined VC_SHADOWS && defined VOLUMETRIC_CLOUDS
+                if (shadowFade > 0.0 && sampleY < topCloudHeight) {
+                    float rawCloudVis = getAbyssCloudTransmittance(camOffsetXZ + sampleWorldPos.xz, sampleY, worldLightVec, cloudLayers, NUM_ABYSS_CLOUD_LAYERS);
+                    cloudVis = pow(rawCloudVis, 1.6);
                 }
-                vlSample *= 1.0 - min((rayPos.y - thickness) * (1.0 / cloudTop), 1.0);
                 #endif
+
+                float sunVis = terrainVis * cloudVis;
+                #ifdef VL_SCREEN_OCCLUSION
+                if (!underwater && sunVis > 0.001 && worldLightVec.y < 0.35) {
+                    sunVis *= volumetricScreenVisibility(sampleWorldPos, worldLightVec);
+                }
+                #endif
+
+                vec3 sampleScatter = fogAmbientColor + fogSunColor * sunVis;
+                #if defined SHADOW_COLOR && defined VL_COLOR_SHADOWS
+                sampleScatter += coloredLight * cloudVis;
+                #endif
+
+                scatteredLight += sampleScatter * vlStepWeight;
             }
-            #endif
+        }
+        vlSegmentStart = vlSegmentEnd;
+        #endif
 
-            //LPV Fog
-            vec3 lpvFogSample = vec3(0.0);
+        #if defined LPV_FOG && defined VX_SUPPORT
+        fogSegmentEnd = (fogSegmentEnd + 1.0) * fogRatio - 1.0;
+        float fogEnd = min(fogSegmentEnd, min(sceneDistance, voxelMaxDistance));
+        float fogStepLength = max(fogEnd - fogSegmentStart, 0.0);
 
-            #ifdef LPV_FOG
-            if (lpvFogIntensity > 0.0) {
-                vec3 voxelPos = worldToVoxel(sampleWorldPos);
-                     voxelPos /= voxelVolumeSize;
-                     voxelPos = clamp(voxelPos, 0.0, 1.0);
+        if (fogStepLength > 0.0) {
+            float fogSampleDistance = mix(fogSegmentStart, fogEnd, sampleJitter);
+            vec3 fogWorldPos = nWorldPos * fogSampleDistance;
+            vec3 voxelPos = worldToVoxel(fogWorldPos) / voxelVolumeSize;
 
-                if (isInsideVoxelVolume(voxelPos)) {
-                    float floodfillFade = maxOf(abs(sampleWorldPos) / (voxelVolumeSize * 0.5));
-                          floodfillFade = clamp(floodfillFade, 0.0, 1.0);
+            if (all(greaterThan(voxelPos, vec3(0.001))) && all(lessThan(voxelPos, vec3(0.999)))) {
+                vec3 lightVolume = vec3(0.0);
+                if ((frameCounter & 1) == 0) lightVolume = texture3D(floodfillSamplerCopy, voxelPos).rgb;
+                else lightVolume = texture3D(floodfillSampler, voxelPos).rgb;
 
-                    vec4 lightVolume = vec4(0.0);
-                    if ((frameCounter & 1) == 0) {
-                        lightVolume = texture(floodfillSamplerCopy, voxelPos);
-                    } else {
-                        lightVolume = texture(floodfillSampler, voxelPos);
-                    }
+                if (pow(maxOf(max(lightVolume, vec3(0.0))), 1.0 / FLOODFILL_RADIUS) > 0.005) {
+                    float volumeFade = maxOf(abs(fogWorldPos) / voxelHalfSize);
+                          volumeFade = clamp(volumeFade, 0.0, 1.0);
+                          volumeFade = 1.0 - volumeFade * volumeFade;
 
-                    lpvFogSample = pow(lightVolume.rgb, vec3(1.0 / FLOODFILL_RADIUS)) * (1.0 - floodfillFade * floodfillFade);
-                    lpvFogSample *= length(lpvFogSample) * 4.0;
+                    vec3 lpv = pow(max(lightVolume, vec3(0.0)), vec3(1.0 / FLOODFILL_RADIUS));
+                    float localDensity = 0.01 * volumeFade * smoothstep(0.005, 0.10, maxOf(lpv));
+                    float fogStepTransmittance = exp(-localDensity * fogStepLength);
 
-                    #ifdef LPV_CLOUDY_FOG
-                    vec3 noisePos = rayPos * 3.0;
-                    float n3da = texture2D(noisetex, noisePos.xz * 0.0025 + floor(noisePos.y * 0.25) * 0.25).r;
-                    float n3db = texture2D(noisetex, noisePos.xz * 0.0025 + floor(noisePos.y * 0.25 + 1.0) * 0.25).r;
-
-                    float cloudyNoise = fmix(n3da, n3db, fract(noisePos.y * 0.25));
-                          cloudyNoise = max(cloudyNoise * cloudyNoise * cloudyNoise, 0.0);
-                    lpvFogSample *= cloudyNoise;
-                    #endif
+                    scatteredFog += fogTransmittance * (1.0 - fogStepTransmittance) * lpv * lpvFogIntensity;
+                    fogTransmittance *= fogStepTransmittance;
                 }
             }
-            #endif
-
-            //Translucency Blending
-            if (linearZ0 < currentDist) {
-                vlSample *= translucent;
-                lpvFogSample *= translucent;
-            }
-
-            //Accumulate samples
-            vl += vlSample * currentSampleIntensityVL * vlIntensity;
-            vl += lpvFogSample * currentSampleIntensityLPV * lpvFogIntensity;
         }
-        vl *= totalVisibility;
+        fogSegmentStart = fogSegmentEnd;
+        #endif
     }
+
+    vec3 totalScatter = vec3(0.0);
+    float totalTransmittance = 1.0;
+    #if defined LPV_FOG && defined VX_SUPPORT
+    totalScatter += scatteredFog;
+    totalTransmittance *= fogTransmittance;
+    #endif
+    #ifdef VL
+    totalScatter += scatteredLight;
+    totalTransmittance *= isSky ? mix(vlTransmittance, 1.0, 0.65) : vlTransmittance;
+    #endif
+
+    return vec4(totalScatter * visibility, mix(1.0, totalTransmittance, visibility));
 }
+
+#endif

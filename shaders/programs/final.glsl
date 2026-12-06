@@ -30,6 +30,8 @@ const int colortex3Format = RGBA16; //PBR scalar data, water refraction mask
 const int colortex4Format = RGB16F; //reflections / bloom history
 const int colortex6Format = RGBA16; //opaque normals and hit mask
 const int colortex7Format = RGBA16; //fresnel data
+const int colortex8Format = RGBA16F; //volumetric clouds & volumetrics
+const int colortex9Format = RG16F; //cloud range
 */
 
 // Includes //

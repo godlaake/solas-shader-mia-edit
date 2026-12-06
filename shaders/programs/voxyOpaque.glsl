@@ -3,6 +3,7 @@
 #define texture2DLod textureLod
 
 #include "/lib/common.glsl"
+#include "/lib/abyss/abyssUtils.glsl"
 
 // Global Variables //
 #if defined OVERWORLD

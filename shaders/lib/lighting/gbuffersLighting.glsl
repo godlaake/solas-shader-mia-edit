@@ -166,29 +166,8 @@ void gbuffersLighting(in vec4 color, inout vec4 albedo, in vec3 screenPos, in ve
     float cloudShadow = 1.0;
 
     #ifdef VC_SHADOWS
-    float speed = VC_SPEED;
-    float amount = VC_AMOUNT;
-    float thickness = VC_THICKNESS;
-    float density = VC_DENSITY;
-    float height = VC_HEIGHT;
-    float scale = VC_SCALE;
-
-    getDynamicWeather(speed, amount, thickness, density, height, scale);
-
-    float cloudTop = height + thickness * scale * 1.18;
-
-    if (worldPos.y + cameraPosition.y < cloudTop) {
-        float time = (timeAngle + float(worldDay % 100 + 5)) * 1200.0;
-        vec2 wind = vec2(time * speed * 0.005, sin(time * speed * 0.1) * 0.01) * speed * 0.05;
-
-        vec3 worldLightVec = mat3(gbufferModelViewInverse) * lightVec;
-        vec3 cloudShadowPos = worldPos + cameraPosition + (worldLightVec / max(abs(worldLightVec.y), 0.05)) * max(cloudTop - worldPos.y - cameraPosition.y, 0.0);
-
-        float noise = 0.0;
-        getCloudShadow(cloudShadowPos.xz / scale, wind, amount, density, noise);
-
-        cloudShadow = noise;
-    }
+    vec3 worldLightVec = normalize(mat3(gbufferModelViewInverse) * lightVec);
+    cloudShadow = getCloudShadow(worldPos, worldLightVec);
     shadow *= cloudShadow;
     #endif
 
